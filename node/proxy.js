@@ -35,6 +35,11 @@ import { signRaw } from '../protocol/keys.js';
 
 const TOPUP_WEI = 2_000_000_000_000_000n;     // 0.002 native: a handful of profile transactions on Liteforge
 const MIN_WEI = 500_000_000_000_000n;        // top up below 0.0005
+// The sponsor is the hot key that pays MatchBook (node/matchbook.js). It never sponsors below what RESERVE_MATCHES
+// host matches cost at the current gas price (445k gas each, node/matchbook.js GAS_PER_MATCH), and never below
+// RESERVE_FLOOR_WEI: sign-ups must not spend the gas a node needs to settle and attest (audit of 25 Nov 2026 §2.1).
+const RESERVE_MATCHES = 50n, HOST_MATCH_GAS = 445_000n;
+const RESERVE_FLOOR_WEI = 10_000_000_000_000_000n; // 0.01 native
 const RECEIPT_TIMEOUT_MS = 60_000;
 
 /** `signBond(bytes) → sigHex`: the node key signs a generation-4 bond proof (protocol/staking.js bondMessage).
@@ -45,6 +50,25 @@ export function createProxyWallets({ dataDir, chainId, rpc, playerProfile, spons
   mkdirSync(dir, { recursive: true });
   const SPONSOR_DAILY = Math.max(1, Number(process.env.AIR_SPONSOR_DAILY) || 50); // gas top-ups for new AIR accounts a day, per node
   const topups = { day: 0, n: 0 };
+  // Player keys one AIR account may bind a day on this node. A key proof (protocol/challenge.js airBindProblem) stops
+  // binding a STRANGER's key, but keys cost nothing to make: without a ceiling one account could bind fresh keys
+  // until the sponsor's day was spent (audit of 25 Nov 2026 §2.1). In memory: a restart forgives, which is fine.
+  const BINDS_DAILY = Math.max(1, Number(process.env.AIR_BINDS_DAILY) || 5);
+  const binds = new Map(); // sub → { day, n }
+  const today = () => Math.floor(Date.now() / 86_400_000);
+  const bindsLeft = (sub) => { const b = binds.get(sub); return b && b.day === today() ? BINDS_DAILY - b.n : BINDS_DAILY; };
+  const noteBind = (sub) => {
+    const d = today(), b = binds.get(sub);
+    binds.set(sub, b && b.day === d ? { day: d, n: b.n + 1 } : { day: d, n: 1 });
+    if (binds.size > 10_000) for (const [k, v] of binds) if (v.day !== d) binds.delete(k);
+  };
+  /** Wei the sponsor keeps for MatchBook: RESERVE_MATCHES host matches at the current gas price, at least the floor. */
+  const reserveWei = async () => {
+    let price = 0n;
+    try { price = BigInt(await rpc('eth_gasPrice', [])); } catch { /* unknown: the floor holds */ }
+    const byMatches = RESERVE_MATCHES * HOST_MATCH_GAS * price;
+    return byMatches > RESERVE_FLOOR_WEI ? byMatches : RESERVE_FLOOR_WEI;
+  };
   const locks = new Map();
   /** One operation per AIR user at a time: two tabs signing in together must not mint two profiles. */
   const withLock = async (sub, fn) => {
@@ -98,7 +122,8 @@ export function createProxyWallets({ dataDir, chainId, rpc, playerProfile, spons
     if ((await balance(address)) >= MIN_WEI) return null;
     if (!sponsor) throw new Error('proxy wallet has no gas and this node has no sponsor key');
     const have = await balance(sponsor.address);
-    if (have < TOPUP_WEI * 2n) throw new Error(`sponsor ${sponsor.address} has ${have} wei — the operator must fund it (it is the announcer key on /health)`);
+    const reserve = await reserveWei();
+    if (have < TOPUP_WEI + reserve) throw new Error(`sponsor ${sponsor.address} is down to the gas it keeps for MatchBook (${have} wei, reserve ${reserve} wei) — the operator must top it up (it is the hot key on /health)`);
     // The sponsor is the purse that pays this node's MatchBook transactions. Every new AIR account costs it one
     // top-up, and signing up is open to the network: without a ceiling, sign-ups could empty the purse a node needs
     // to settle and attest (audit of 21 Oct and 10 Nov 2026). AIR_SPONSOR_DAILY top-ups a day (default 50), then
@@ -128,7 +153,7 @@ export function createProxyWallets({ dataDir, chainId, rpc, playerProfile, spons
   /** First sign-in creates the proxy, sponsors it and mints the profile with
    *  the AIR id bound; every sign-in binds the browser's player key when it
    *  is not bound yet. Idempotent. */
-  const session = ({ sub, email = null, playerKey = null, name = null }) => withLock(sub, async () => {
+  const session = ({ sub, email = null, playerKey = null, keyProven = false, name = null }) => withLock(sub, async () => {
     const steps = [];
     let onChain = await resolve(sub);
     let key = load(sub);
@@ -161,9 +186,15 @@ export function createProxyWallets({ dataDir, chainId, rpc, playerProfile, spons
       bound = await ownerOf(playerKey);
       if (bound && bound.owner !== onChain.address) {
         steps.push({ step: 'player-key', skipped: `bound to another wallet ${bound.owner}` });
+      } else if (!bound?.active && !keyProven) {
+        // The caller's token is not the key's consent: the key signs for this account (node/litnode.js /air/session).
+        steps.push({ step: 'player-key', skipped: 'the browser key did not sign for this account (reload the arcade page to bind it)' });
+      } else if (!bound?.active && bindsLeft(sub) <= 0) {
+        steps.push({ step: 'player-key', skipped: `this account bound its ${BINDS_DAILY} keys for today on this node; try tomorrow` });
       } else if (!bound?.active) {
         await fund(key.address);
         const { hash } = await send(key, { to: playerProfile, data: bindKeyCalldata(playerKey) });
+        noteBind(sub);
         steps.push({ step: 'bind-player-key', tx: hash });
         bound = await ownerOf(playerKey);
         emit('proxy.bound', { sub, address: key.address, playerKey });
@@ -277,5 +308,5 @@ export function createProxyWallets({ dataDir, chainId, rpc, playerProfile, spons
   });
 
   return { session, revoke, resolve, publish, bond, title, addressOf: (sub) => load(sub)?.address ?? null,
-    status: () => ({ sponsor: sponsor?.address ?? null, sponsoredToday: topups.day === Math.floor(Date.now() / 86_400_000) ? topups.n : 0, sponsorDaily: SPONSOR_DAILY, contract: playerProfile, titleRegistry, nodeStake, stakeToken }) };
+    status: () => ({ sponsor: sponsor?.address ?? null, sponsoredToday: topups.day === Math.floor(Date.now() / 86_400_000) ? topups.n : 0, sponsorDaily: SPONSOR_DAILY, bindsDaily: BINDS_DAILY, reserveMatches: Number(RESERVE_MATCHES), reserveFloorWei: RESERVE_FLOOR_WEI.toString(), contract: playerProfile, titleRegistry, nodeStake, stakeToken }) };
 }

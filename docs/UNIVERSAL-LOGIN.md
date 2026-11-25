@@ -42,6 +42,7 @@ AIR dialog → session JWT ──►    verify vs JWKS → sub
                                 proxies/<airKey>.json  (create once)
                                 sponsor → proxy  (gas)                ──►  transfer
                                 proxy: register(airKey(sub), name)    ──►  PlayerProfile mints #N to proxy, binds airKey
+                                check proof: playerKey signed {sub, player, at}
                                 proxy: bindKey(playerKey)             ──►  binds this browser
 ◄── { address, tokenId, name, custody, playerKey, steps }
 ed25519 key signs play ──►      ownerOfKey(playerKey) → proxy  ──►  the fold, mayPlay(), ERC-6699 ownership
@@ -143,17 +144,19 @@ settlement pipeline, never with the player or the proxy.
 
 | | |
 |---|---|
-| `GET /air` | `{ enabled, partnerId, jwksUrl, keys, sponsor, contract }` |
-| `POST /air/session` `{ token, playerKey?, name? }` | verify → proxy → profile → bind. `{ sub, address, tokenId, name, custody, playerKey, steps, email, airAddress }`. 401 on a bad token, 502 when the chain or sponsor fails. |
-| `POST /air/revoke` `{ token, playerKey }` | revoke a browser key from the caller's own profile |
+| `GET /air` | `{ enabled, partnerId, jwksUrl, keys, sponsor, sponsorDaily, sponsoredToday, bindsDaily, reserveMatches, reserveFloorWei, contract }` |
+| `POST /air/session` `{ token, playerKey?, proof?, name? }` | verify → proxy → profile → bind. `proof` = `{ at, sig }`, the player key's own signature (`protocol/challenge.js signAirBind`: tag `air-bind`, body `{ sub, player, at }`, `at` within 5 min). The token says who is asking; only the proof says the key is theirs, so no key is bound without it: no proof → profile made, step `player-key` skipped; a wrong or stale proof → 403. At most `AIR_BINDS_DAILY` keys bound per account per node a day. `{ sub, address, tokenId, name, custody, playerKey, steps, email, airAddress }`. 401 on a bad token, 502 when the chain or sponsor fails. |
+| `POST /air/revoke` `{ token, playerKey }` | revoke a browser key from the caller's own profile. No proof: a lost device cannot sign, and only a key bound to the caller's profile (with its proof) can be revoked |
 | `POST /air/publish` `{ token, action, rulesetId, buildHash?, to?, activatesAt? }` | `register` \| `set-build` \| `revoke` \| `transfer` on TitleRegistry from the caller's proxy. `buildHash` defaults to the build this node serves for the title. `{ tx, title: { publisher, build: { active, revoked, reason … } } }`; 502 with the reason when the proxy does not hold the title |
-| `POST /air/bond` `{ token }` | bond THIS node from the caller's proxy: faucet when short (testnet), approve, stake the minimum, delegate the node's announcer. `{ operator, amount, steps, already }` |
+| `POST /air/bond` `{ token }` | bond THIS node from the caller's proxy: faucet when short (testnet), approve, stake the minimum, delegate the node's announcer. This machine only, and only from the operator's own page (this node's cabinet, the Control Plane, the hosted arcade) or no page: 403 from the tunnel or another site. `{ operator, amount, steps, already }` |
 | `GET /air/resolve?sub=` | public read: the profile an AIR user id maps to, or null |
 
 `node.env`: `AIR_PARTNER_ID=<partner id>` (recommended; without it any AIR
 partner's token is accepted), `AIR_JWKS_URL` (override), `AIR=0` (off). On by
 default whenever PlayerProfile is set and the chain is reachable. The sponsor
 is the announcer key; `/health.directory.announcer.address` is the address to fund.
+It is also the hot key that pays MatchBook, so it never sponsors below a reserve:
+50 host matches at the current gas price, at least 0.01 zkLTC.
 
 ## Signing from the dashboard (operators)
 

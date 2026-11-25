@@ -15,6 +15,10 @@ import { airKey, nameFor, decodeJwtPayload } from '../protocol/air.js';
 import { generateKeypair } from '../protocol/keys.js';
 import { selector } from '../protocol/keccak.js';
 import { OWNER_OF_KEY, PROFILE_OF, NAME_OF, REGISTER, BIND_KEY, REVOKE_KEY } from '../protocol/profile.js';
+import { signAirBind, airBindProblem, AIR_BIND_SKEW_MS } from '../protocol/challenge.js';
+
+/** What the arcade sends beside a player key: the key's own signature that it is `sub`'s to bind. */
+const proofFor = (kp, sub, at) => signAirBind({ sub, player: kp.publicKey, ...(at != null ? { at } : {}) }, kp.privateKey);
 
 // ---------------------------------------------------------------- a throwaway AIR: ES256 keypair + JWKS + token minting
 const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
@@ -129,9 +133,15 @@ test('air: first sign-in mints a sponsored proxy profile with the AIR id bound; 
   // Bonding this node is the operator's act: a caller through the tunnel is refused before the token is even read.
   const tunnelled = await fetch(`${node.addr}/air/bond`, { method: 'POST', headers: { 'cf-connecting-ip': '203.0.113.7' }, body: JSON.stringify({ token }) });
   assert.equal(tunnelled.status, 403, 'POST /air/bond answers this machine only');
+  // …and only the operator's own pages on it: a plain-text POST from any site in the operator's browser needs no
+  // CORS preflight and arrives from loopback (audit of 25 Nov 2026 §2.2).
+  for (const origin of ['https://evil.example', 'null', 'http://localhost.evil.example']) {
+    const csrf = await fetch(`${node.addr}/air/bond`, { method: 'POST', headers: { origin, 'content-type': 'text/plain' }, body: JSON.stringify({ token }) });
+    assert.equal(csrf.status, 403, `POST /air/bond from a page at ${origin}`);
+  }
   assert.equal(st.txs.length, 0, 'and sent nothing');
 
-  const r1 = (await json('/air/session', { token, playerKey: browser.publicKey }));
+  const r1 = (await json('/air/session', { token, playerKey: browser.publicKey, proof: await proofFor(browser, SUB) }));
   assert.equal(r1.status, 200, JSON.stringify(r1.body));
   const s1 = r1.body;
   assert.equal(s1.custody, 'here'); assert.equal(s1.tokenId, '1'); assert.equal(s1.name, 'nezuko'); assert.equal(s1.email, 'nezuko@example.com');
@@ -148,7 +158,7 @@ test('air: first sign-in mints a sponsored proxy profile with the AIR id bound; 
   assert.equal(st.txs.length, 3);
 
   const second = await generateKeypair();
-  const s3 = (await json('/air/session', { token, playerKey: second.publicKey })).body;
+  const s3 = (await json('/air/session', { token, playerKey: second.publicKey, proof: await proofFor(second, SUB) })).body;
   assert.deepEqual(s3.steps.map((x) => x.step), ['bind-player-key'], 'a second device binds without another profile');
   assert.equal(st.bindings[second.publicKey].tokenId, 1n);
 
@@ -194,4 +204,91 @@ test('air: the sponsor pays for a bounded number of new accounts a day (it is th
   assert.equal((await json('/air')).body.sponsoredToday, 1);
   // the account that already exists is not affected
   assert.equal((await json('/air/session', { token: mint({ sub: SUB, partnerId: 'p1', exp: now + 300 }) })).status, 200);
+});
+
+// ---- audit of 25 Nov 2026 (audit/auth-binding-2026-11-25.md §2.1): the token says who is asking, the key's own
+// signature says the key is theirs to bind.
+
+test('air: a bind proof names the key and the account, within five minutes', async () => {
+  const kp = await generateKeypair(), other = await generateKeypair();
+  const t0 = 1_800_000_000_000;
+  const p = await proofFor(kp, SUB, t0);
+  assert.equal(await airBindProblem({ sub: SUB, player: kp.publicKey, proof: p, now: t0 + 1000 }), null);
+  assert.equal(await airBindProblem({ sub: SUB, player: kp.publicKey, proof: null }), 'missing');
+  assert.equal(await airBindProblem({ sub: 'someone-else', player: kp.publicKey, proof: p, now: t0 }), 'signature', 'good for its own account only');
+  assert.equal(await airBindProblem({ sub: SUB, player: other.publicKey, proof: p, now: t0 }), 'signature', 'a proof by one key never binds another');
+  assert.equal(await airBindProblem({ sub: SUB, player: kp.publicKey, proof: p, now: t0 + AIR_BIND_SKEW_MS + 1 }), 'stale');
+  assert.equal(await airBindProblem({ sub: SUB, player: kp.publicKey, proof: { ...p, at: t0 + 1 }, now: t0 }), 'signature', 'the time is signed');
+});
+
+test('air: a node binds no key without its signature, and an account binds a few keys a day', { timeout: 60_000 }, async (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), 'litnode-air-bind-'));
+  const { st, fetchImpl } = mockChain();
+  process.env.AIR_BINDS_DAILY = '2';
+  let node;
+  try { node = await createNode({ dataDir: join(tmp, 'n'), rpc: 'mock://', offline: false, playerProfile: CONTRACT, chainFetch: fetchImpl, heartbeatMs: 200, operator: 'publisher', updates: false, air: { partnerId: 'p1', jwksUrl: 'mock://jwks' } }); }
+  finally { delete process.env.AIR_BINDS_DAILY; }
+  t.after(async () => { await node.stop().catch(() => {}); rmSync(tmp, { recursive: true, force: true }); });
+  const json = async (p, body) => { const r = await fetch(`${node.addr}${p}`, body ? { method: 'POST', body: JSON.stringify(body) } : undefined); return { status: r.status, body: await r.json() }; };
+  const info = (await json('/air')).body;
+  assert.equal(info.bindsDaily, 2);
+  st.balances[info.sponsor.toLowerCase()] = 10n ** 18n;
+
+  const ATTACKER = 'attacker-0000-4000-8000-000000000001';
+  const token = mint({ sub: ATTACKER, partnerId: 'p1', exp: now + 300 });
+  const victim = await generateKeypair(), mine = await generateKeypair();
+  const bindsOf = () => st.txs.filter((x) => x.op === 'bind').length;
+
+  // A stranger's key, public from the queue, with no proof: the profile is made, the key is not bound.
+  const a = await json('/air/session', { token, playerKey: victim.publicKey });
+  assert.equal(a.status, 200, JSON.stringify(a.body));
+  assert.deepEqual(a.body.steps.map((x) => x.step), ['sponsor', 'register', 'player-key']);
+  assert.match(a.body.steps[2].skipped, /did not sign/);
+  assert.equal(st.bindings[victim.publicKey], undefined, 'the victim key is nobody\'s');
+  assert.equal(bindsOf(), 0);
+
+  // The attacker signs with a key of their own but names the victim's: refused.
+  const forged = await json('/air/session', { token, playerKey: victim.publicKey, proof: await signAirBind({ sub: ATTACKER, player: victim.publicKey }, mine.privateKey) });
+  assert.equal(forged.status, 403); assert.match(forged.body.error, /not signed by that key/);
+  // A proof the victim made for THEIR account does not bind the key to the attacker's.
+  const replay = await json('/air/session', { token, playerKey: victim.publicKey, proof: await proofFor(victim, SUB) });
+  assert.equal(replay.status, 403);
+  // A stale proof is refused too.
+  const stale = await json('/air/session', { token, playerKey: mine.publicKey, proof: await proofFor(mine, ATTACKER, Date.now() - AIR_BIND_SKEW_MS - 60_000) });
+  assert.equal(stale.status, 403); assert.match(stale.body.error, /five minutes/);
+  assert.equal(st.bindings[victim.publicKey], undefined); assert.equal(bindsOf(), 0);
+
+  // The account's own keys bind, two a day here; the third waits for tomorrow.
+  const k2 = await generateKeypair(), k3 = await generateKeypair();
+  for (const kp of [mine, k2]) {
+    const r = await json('/air/session', { token, playerKey: kp.publicKey, proof: await proofFor(kp, ATTACKER) });
+    assert.equal(r.status, 200); assert.equal(r.body.playerKey.active, true);
+  }
+  const third = await json('/air/session', { token, playerKey: k3.publicKey, proof: await proofFor(k3, ATTACKER) });
+  assert.equal(third.status, 200);
+  assert.match(third.body.steps.find((x) => x.step === 'player-key').skipped, /2 keys for today/);
+  assert.equal(st.bindings[k3.publicKey], undefined);
+  assert.equal(bindsOf(), 2, 'two binds were sent, not three');
+  // A key already bound needs neither a proof nor a bind.
+  assert.deepEqual((await json('/air/session', { token, playerKey: mine.publicKey })).body.steps, []);
+  // Revoking a key of the account's own needs no proof: a lost device cannot sign.
+  assert.equal((await json('/air/revoke', { token, playerKey: k2.publicKey })).body.revoked, true);
+});
+
+test('air: the sponsor keeps a MatchBook reserve on the hot key', { timeout: 60_000 }, async (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), 'litnode-air-reserve-'));
+  const { st, fetchImpl } = mockChain();
+  const node = await createNode({ dataDir: join(tmp, 'n'), rpc: 'mock://', offline: false, playerProfile: CONTRACT, chainFetch: fetchImpl, heartbeatMs: 200, operator: 'publisher', updates: false, air: { partnerId: 'p1', jwksUrl: 'mock://jwks' } });
+  t.after(async () => { await node.stop().catch(() => {}); rmSync(tmp, { recursive: true, force: true }); });
+  const json = async (p, body) => { const r = await fetch(`${node.addr}${p}`, body ? { method: 'POST', body: JSON.stringify(body) } : undefined); return { status: r.status, body: await r.json() }; };
+  const info = (await json('/air')).body;
+  assert.equal(info.reserveMatches, 50);
+  // the mock chain prices gas at 1 gwei: 50 host matches × 445k gas = 0.02225 native, above the 0.01 floor
+  const reserve = 50n * 445_000n * 1_000_000_000n, topup = 2_000_000_000_000_000n;
+  st.balances[info.sponsor.toLowerCase()] = reserve + topup - 1n;
+  const low = await json('/air/session', { token: mint({ sub: SUB, partnerId: 'p1', exp: now + 300 }) });
+  assert.equal(low.status, 502); assert.match(low.body.error, /keeps for MatchBook/);
+  assert.equal(st.txs.length, 0, 'the hot key paid nothing out of its reserve');
+  st.balances[info.sponsor.toLowerCase()] = reserve + topup;
+  assert.equal((await json('/air/session', { token: mint({ sub: SUB, partnerId: 'p1', exp: now + 300 }) })).status, 200, 'above the reserve it sponsors');
 });

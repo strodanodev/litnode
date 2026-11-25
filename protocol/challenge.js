@@ -54,5 +54,26 @@ export const keyProofBody = ({ aud, nonce, player, rulesetId }) => ({ aud, nonce
 export const signKeyProof = (claim, privateKey) => sign(KEY_TAG, keyProofBody(claim), privateKey);
 export const verifyKeyProof = (claim, sig) => verify(KEY_TAG, keyProofBody(claim), sig, claim.player);
 
+/** A player key's consent to be bound to an AIR account (audit of 25 Nov 2026, audit/auth-binding-2026-11-25.md §2.1).
+ *  POST /air/session binds the browser's key to the caller's AIR profile. The AIR token proves who the CALLER is,
+ *  not that the key is theirs, and player keys are public (queue entries, placements, deltas): without this, anyone
+ *  with an AIR account could bind a stranger's key to their own profile, revoke it, and lock that key out of every
+ *  node's queue. The key signs { sub, player, at }: `sub` names the account, so a proof is good for that account
+ *  only; `at` (ms) bounds how long a seen proof can be replayed to re-bind a key its owner revoked. Revoking needs no
+ *  proof — a lost device cannot sign, and only keys bound to the caller's own profile can be revoked. */
+export const AIR_BIND_TAG = 'air-bind';
+export const AIR_BIND_SKEW_MS = 5 * 60_000;
+export const airBindBody = ({ sub, player, at }) => ({ sub, player, at });
+/** The proof a browser sends beside its player key: { at, sig }. */
+export const signAirBind = async ({ sub, player, at = Date.now() }, privateKey) => ({ at, sig: await sign(AIR_BIND_TAG, airBindBody({ sub, player, at }), privateKey) });
+/** null when `proof` is `player`'s signature binding it to `sub`, made within AIR_BIND_SKEW_MS of `now`; else why
+ *  not: 'missing' (no proof sent — an older arcade page), 'stale', or 'signature'. */
+export async function airBindProblem({ sub, player, proof, now = Date.now() }) {
+  if (proof == null || proof.sig == null) return 'missing';
+  if (typeof proof.at !== 'number' || !Number.isFinite(proof.at) || Math.abs(now - proof.at) > AIR_BIND_SKEW_MS) return 'stale';
+  if (typeof proof.sig !== 'string') return 'signature';
+  return (await verify(AIR_BIND_TAG, airBindBody({ sub, player, at: proof.at }), proof.sig, player)) ? null : 'signature';
+}
+
 /** A random nonce as hex, from whatever crypto the runtime has (browser or Node). */
 export const newNonce = () => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');

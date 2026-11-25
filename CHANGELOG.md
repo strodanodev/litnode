@@ -5,6 +5,36 @@ follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Security — audit of 25 Nov 2026 (`audit/auth-binding-2026-11-25.md`, P0)
+
+Protocol 4, unchanged. Node and cabinet both changed: an arcade page from before this release still signs in, but
+its browser key is not bound until the page is reloaded from a release that carries this (redeploy the arcade).
+
+- **A node binds no player key without that key's signature** (`POST /air/session`, `node/proxy.js`). The AIR
+  token says who is asking, not whose key it is, and player keys are public (queue entries, placements, deltas): any
+  AIR account could bind a stranger's key to its own profile, revoke it, and every node then refused that key's
+  queue entries ("key revoked by its profile owner"); while bound, the owner fold credited the stranger's ranked
+  results to the attacker's profile; and the node paid for it from its hot key. The arcade now sends `proof`
+  (`protocol/challenge.js` `signAirBind`: tag `air-bind`, body `{ sub, player, at }`). A wrong or stale proof is
+  403; no proof gets the profile with the key left unbound (`steps: player-key, skipped`). Revoking needs no proof
+  (a lost device cannot sign; only a key bound to the caller's own profile, with its proof, can be revoked).
+- **One AIR account binds at most `AIR_BINDS_DAILY` keys a day on a node** (default 5). Keys cost nothing to make,
+  so a proof alone would not stop one account from spending the sponsor's day.
+- **The AIR sponsor keeps a MatchBook reserve** (`node/proxy.js`). The sponsor is the hot key that pays commits,
+  settles and attests; it no longer tops up a proxy below 50 host matches at the current gas price (at least
+  0.01 zkLTC). It used to stop at 0.004.
+- **`POST /air/bond` refuses pages on other sites** (`node/litnode.js`). It was loopback-only, but CORS is open (private
+  network included) and a plain-text POST needs no preflight: any site open in the operator's browser could bond
+  an unbonded node to its own AIR account, the node paying gas, faucet and stake. Left over from the 10 Nov audit's
+  CSRF fix, which covered `/update` and `/chat` only.
+- **One operator rule for every local route that changes something** (`operatorRefusal` / `refuseUnlessOperator` in
+  `node/litnode.js`): this machine, not relayed, and the operator's own page or none. `/bond-proof` (this port's
+  pages and the arcade), `/chat`, `/update` (any localhost page and the arcade), `/restart` (localhost pages only) and
+  `/air/bond` used four hand-written checks; the refusal wording is now the same everywhere.
+
+Tests: `demo/air.test.mjs` (proof vectors; a stranger's key, a forged, replayed and stale proof; the daily cap; the
+reserve; `/air/bond` from three foreign origins).
+
 ## [0.12.6] — 2026-11-25 — audit P1/P2 fixes; AIR sign-in to listed nodes only; explorer and faucet moved to Zeeve
 
 Protocol 4, unchanged: no contract, result hash, heartbeat or proof level changes, so 0.12.x nodes stay peers. Node and

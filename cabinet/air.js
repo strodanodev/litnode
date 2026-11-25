@@ -17,6 +17,7 @@
  *  remembered session says it is worth rehydrating. */
 import { AIR } from './config.js';
 import { decodeJwtPayload } from './protocol/air.js';
+import { signAirBind } from './protocol/challenge.js';
 import { custody } from './custody.js';
 
 const KEY = 'cabinet.air';
@@ -76,13 +77,18 @@ export async function token() {
   return typeof t === 'string' ? t : t?.token;
 }
 
-/** Ask the node for this account's litVM identity, binding this browser's key.
- *  The node answers { address (proxy), tokenId, name, custody, playerKey, steps }. */
-export async function nodeSession(nodeUrl, { playerKey = null, name = null } = {}) {
+/** Ask the node for this account's litVM identity, binding this browser's key `kp` ({ publicKey, privateKey }).
+ *  The key signs that it is this account's to bind (protocol/challenge.js signAirBind): the token only says who is
+ *  asking, and a node binds no key without its own signature. The node answers
+ *  { address (proxy), tokenId, name, custody, playerKey, steps }. */
+export async function nodeSession(nodeUrl, { kp = null, name = null } = {}) {
   await custody().assertTrusted(nodeUrl); // the token is a bearer credential: listed nodes only (cabinet/custody.js)
   const t = await token();
   if (!t) throw new Error('no AIR session token');
-  const r = await fetch(`${nodeUrl}/air/session`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: t, playerKey, name }), signal: AbortSignal.timeout(90_000) });
+  const sub = decodeJwtPayload(t)?.sub ?? null;
+  const playerKey = kp?.publicKey ?? null;
+  const proof = playerKey && sub ? await signAirBind({ sub, player: playerKey }, kp.privateKey) : null;
+  const r = await fetch(`${nodeUrl}/air/session`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: t, playerKey, proof, name }), signal: AbortSignal.timeout(90_000) });
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(body.error ?? `node answered ${r.status}`);
   me.session = { ...body, at: Date.now() };

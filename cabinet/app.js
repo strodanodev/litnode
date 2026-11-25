@@ -450,7 +450,7 @@ async function finishAirProfile() {
     // when it qualifies, else a listed operator's seed. With none in reach the player stays signed in to AIR.
     const target = await custody().airNode(nodeUrl());
     if (!target) { Ai.busy = ''; Ai.note = 'You are signed in. Your litVM profile is set up by one of the arcade\'s own nodes, and none is reachable right now: it will be set up when one is back.'; render(); return; }
-    Ai.me.session = await air.nodeSession(target, { playerKey: player.id, name: player.name.replace(/[^A-Za-z0-9 _.-]/g, '').slice(0, 32) || null });
+    Ai.me.session = await air.nodeSession(target, { kp: player.kp, name: player.name.replace(/[^A-Za-z0-9 _.-]/g, '').slice(0, 32) || null });
     if (Ai.me.session.name && !load('cabinet.name')) player.name = Ai.me.session.name;
     await refreshBinding();
     Ai.busy = ''; render();

@@ -31,7 +31,8 @@ private key anywhere but the shell that runs one command.
 | `TRUSTED_PUBLISHERS` | comma list of publisher ed25519 keys (default: the litVM release key) — the operator's override when a build is not on chain. Sign your own builds with `npm run sign:build -- rulesets/<id>.js` |
 | `SANDBOX_TIMEOUT_MS`, `SANDBOX_MEMORY_MB` | the title sandbox's deadline (default 10 s) and heap ceiling (default 256 MB). `/health.sandbox` reports runs, kills and failures |
 | `LEDGERS_PER_MIN`, `MAX_REMOTE_INTAKES`, `CASUAL_STORE_MB` | what callers from the network may ask of `POST /ledger`: signed-looking submissions a minute per caller (default 60; unsigned is fixed at 10), submissions settling at once (8), and megabytes of unplaced player-signed casual ledgers kept before new ones are refused with 507 (1024). `/health.settlement.casualStore` reports the last. This machine is exempt from all three |
-| `AIR_SPONSOR_DAILY` | gas top-ups for NEW AIR accounts a day (default 50). The sponsor is this node's hot key, the one that pays MatchBook; `GET /air` reports `sponsoredToday` |
+| `AIR_SPONSOR_DAILY` | gas top-ups for NEW AIR accounts a day (default 50). The sponsor is this node's hot key, the one that pays MatchBook; `GET /air` reports `sponsoredToday`. It never sponsors below a MatchBook reserve: 50 host matches at the current gas price, at least 0.01 zkLTC |
+| `AIR_BINDS_DAILY` | player keys one AIR account may bind on this node a day (default 5). Each bind needs the key's own signature; this caps an account that makes keys to spend the sponsor |
 | `RELAY_KEYS` | relay keys whose signed submissions this host settles as `relay` provenance. `npm run bridge -- key` prints a bridge's key and this line |
 | `COURTS` | `rulesetId:key[,key];rulesetId:key` — courts this operator authorizes for attested titles |
 | `ERC6699` | ERC6699Registry **v2** address; ranked characters are read from it at the placement's block. Unset until v2 is deployed |

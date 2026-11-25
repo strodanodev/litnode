@@ -53,7 +53,7 @@ import { RELEASE_PUBKEY } from './update.js';
 import { titleVerdict } from '../protocol/title.js';
 import { PROTOCOL_VERSION } from '../protocol/version.js';
 import { progression, progressOf } from '../protocol/progression.js';
-import { answerChallenge, checkChallenge, newNonce, NONCE_RE } from '../protocol/challenge.js';
+import { answerChallenge, checkChallenge, newNonce, NONCE_RE, airBindProblem } from '../protocol/challenge.js';
 import { CABINET_VERSION } from '../cabinet/version.js';
 import { descriptorHash as descriptorHashOf } from './settle.js';
 import { proposeCalldata } from '../protocol/epoch.js';
@@ -294,11 +294,33 @@ export async function createNode({
   const FORWARDED = ['cf-connecting-ip', 'cf-ray', 'cdn-loop', 'x-forwarded-for', 'x-forwarded-host', 'x-real-ip', 'forwarded', 'x-litnode-from'];
   const isLoopback = (req) => /^(::1|127\.\d+\.\d+\.\d+|::ffff:127\.\d+\.\d+\.\d+)$/.test(req.socket.remoteAddress ?? '')
     && !FORWARDED.some((h) => h in req.headers);
-  // A page in the operator's browser connects from loopback too, and CORS here is open: a loopback-only route that
-  // CHANGES something also needs the page to be the operator's own — this node's cabinet or the Control Plane (any
-  // port on localhost), the hosted arcade, or no page at all (a terminal, a script sends no Origin). `Origin: null`
-  // (a file, a sandboxed frame) is not one of them.
-  const ownPage = (req) => { const o = req.headers.origin; return !o || /^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$/.test(o) || o === 'https://arcade.litvm.games'; };
+  // A page in the operator's browser connects from loopback too, and CORS here is open (private network included):
+  // a loopback-only route that CHANGES something also needs the page to be the operator's own — this node's cabinet
+  // or the Control Plane (any port on localhost), the hosted arcade, or no page at all (a terminal, a script sends no
+  // Origin). `Origin: null` (a file, a sandboxed frame) is not one of them.
+  //
+  // One rule for every such route, written once (audit of 25 Nov 2026 §2.2): it used to be four hand-written checks,
+  // and POST /air/bond had the loopback half only, so any site open in the operator's browser could bond an unbonded
+  // node to its own AIR account. `thisPort` narrows localhost pages to this node's own port (a bond proof names the
+  // wallet it is for); `arcade: false` leaves the hosted arcade out (a restart is asked from this machine's pages).
+  const LOCAL_PAGE_RE = /^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$/;
+  const ARCADE_ORIGIN = 'https://arcade.litvm.games';
+  /** null when `req` is the operator; else 'machine' (not this machine, or relayed to it) or 'page' (another site). */
+  const operatorRefusal = (req, { thisPort = false, arcade = true } = {}) => {
+    if (!isLoopback(req)) return 'machine';
+    const o = req.headers.origin;
+    if (!o) return null;
+    if (arcade && o === ARCADE_ORIGIN) return null;
+    if (thisPort) return o === `http://localhost:${actualPort}` || o === `http://127.0.0.1:${actualPort}` || o === `http://[::1]:${actualPort}` ? null : 'page';
+    return LOCAL_PAGE_RE.test(o) ? null : 'page';
+  };
+  /** Answer 403 and return true unless the operator is asking. `act` reads "<act> from this node's own machine only". */
+  const refuseUnlessOperator = (req, res, act, opts) => {
+    const why = operatorRefusal(req, opts);
+    if (!why) return false;
+    json(res, 403, { error: why === 'machine' ? `${act} from this node's own machine only (open http://localhost:${actualPort}/)` : `${act} only for this machine's own pages, not for ${req.headers.origin}` });
+    return true;
+  };
   // Who is asking, for per-caller budgets. Through the tunnel every request arrives from cloudflared on 127.0.0.1,
   // so the socket address is one bucket for the whole internet; cloudflared names the caller in cf-connecting-ip. The
   // header is believed only on a loopback socket (a direct caller could write anything in it).
@@ -1668,10 +1690,7 @@ export async function createNode({
       // arcade or a caller with no Origin (a terminal): with CORS open, any website on the operator's machine could
       // otherwise obtain a proof naming ITS wallet and bind the key first.
       if (req.method === 'GET' && url.pathname === '/bond-proof') {
-        if (!isLoopback(req)) return json(res, 403, { error: 'bond proofs are signed for this machine only' });
-        const origin = req.headers.origin;
-        const ownOrigins = [`http://localhost:${actualPort}`, `http://127.0.0.1:${actualPort}`, 'https://arcade.litvm.games'];
-        if (origin && !ownOrigins.includes(origin)) return json(res, 403, { error: `bond proofs are not signed for pages at ${origin}` });
+        if (refuseUnlessOperator(req, res, 'bond proofs are signed', { thisPort: true })) return;
         const operatorAddr = url.searchParams.get('operator') ?? '';
         if (!/^0x[0-9a-fA-F]{40}$/.test(operatorAddr)) return json(res, 400, { error: 'operator must be a 0x address' });
         if (!nodeStake) return json(res, 400, { error: 'no NodeStake configured' });
@@ -1681,8 +1700,7 @@ export async function createNode({
         return json(res, 200, { nodeId, operator: operatorAddr.toLowerCase(), chainId: cid, nodeStake, message: Buffer.from(bondMessage(cid, nodeStake, operatorAddr)).toString('hex'), proof });
       }
       if (req.method === 'POST' && url.pathname === '/chat') {
-        if (!isLoopback(req)) return json(res, 403, { error: 'chat is sent from the node\'s own machine only' });
-        if (!ownPage(req)) return json(res, 403, { error: `chat is not sent for pages at ${req.headers.origin}` }); // another site must not speak with this node's key
+        if (refuseUnlessOperator(req, res, 'chat is sent')) return; // another site must not speak with this node's key
         if (stakes && !stakes[nodeId]?.active) return json(res, 403, { error: 'bond this node to chat: an unbonded key is not forwarded' });
         let env;
         try { const b = await readBody(req).catch(() => ({})); env = await seal(CHAT_TAG, chatBody(b?.text), identity); } catch (e) { return json(res, 400, { error: e.message }); }
@@ -1862,9 +1880,8 @@ export async function createNode({
       if (url.pathname === '/update') {
         if (req.method === 'GET') { if (url.searchParams.get('check') === '1') await updater.check(); return json(res, 200, updater.status()); }
         if (req.method === 'POST') {
-          if (!isLoopback(req)) return json(res, 403, { error: 'updates are applied from the node\'s own machine only (open http://localhost:' + actualPort + '/)' });
           // Any site open in the operator's browser could otherwise roll this node back and restart it (10 Nov 2026).
-          if (!ownPage(req)) return json(res, 403, { error: `updates are not applied for pages at ${req.headers.origin}` });
+          if (refuseUnlessOperator(req, res, 'updates are applied')) return;
           try {
             const body = await readBody(req).catch(() => ({}));
             if (body?.rollback) { const r = updater.rollback(); json(res, 200, { ok: true, ...r, restarting: true }); restart(); return; }
@@ -1876,8 +1893,7 @@ export async function createNode({
       // be asked to exit; its launcher (or the task wrapper waiting on the port) brings it back on the current code.
       // A page in the operator's browser also connects from loopback, so a foreign Origin is refused.
       if (req.method === 'POST' && url.pathname === '/restart') {
-        const origin = req.headers.origin;
-        if (!isLoopback(req) || (origin && !/^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$/.test(origin))) return json(res, 403, { error: 'the node is restarted from its own machine only' });
+        if (refuseUnlessOperator(req, res, 'the node is restarted', { arcade: false })) return;
         json(res, 200, { ok: true, restarting: true }); restart('on request (POST /restart)'); return;
       }
       // The bootstrap list as this node last read it from NodeDirectory.
@@ -1896,9 +1912,14 @@ export async function createNode({
         let body; try { body = await readBody(req); } catch (e) { return json(res, 400, { error: e.message }); }
         let who; try { who = await airVerifier.verify(body.token); } catch (e) { return json(res, 401, { error: `air token: ${e.message}` }); }
         const playerKey = typeof body.playerKey === 'string' && /^[0-9a-f]{64}$/i.test(body.playerKey) ? body.playerKey.toLowerCase() : null;
+        // The token says who is ASKING; only the key's own signature says the key is theirs to bind (protocol/challenge.js
+        // airBindProblem). A wrong or stale proof is refused; no proof at all (an arcade page older than this check) still
+        // gets its profile, with the key left unbound and the step saying why.
+        const keyWhy = playerKey && url.pathname === '/air/session' ? await airBindProblem({ sub: who.sub, player: playerKey, proof: body.proof }) : null;
+        if (keyWhy && keyWhy !== 'missing') return json(res, 403, { error: `playerKey proof: ${keyWhy === 'stale' ? 'made more than five minutes from now' : 'not signed by that key for this account'}` });
         try {
           if (url.pathname === '/air/revoke') { if (!playerKey) return json(res, 400, { error: 'playerKey required' }); return json(res, 200, await proxies.revoke({ sub: who.sub, playerKey })); }
-          const r = await proxies.session({ sub: who.sub, email: who.email, playerKey, name: typeof body.name === 'string' ? body.name : null });
+          const r = await proxies.session({ sub: who.sub, email: who.email, playerKey, keyProven: !!playerKey && !keyWhy, name: typeof body.name === 'string' ? body.name : null });
           return json(res, 200, { ...r, email: who.email, airAddress: who.address });
         } catch (e) { log(`air: ${url.pathname} for ${who.sub.slice(0, 8)}…: ${e.message}`); return json(res, 502, { error: e.message }); }
       }
@@ -1908,9 +1929,11 @@ export async function createNode({
       if (req.method === 'POST' && (url.pathname === '/air/publish' || url.pathname === '/air/bond')) {
         if (!proxies) return json(res, 404, { error: 'universal login is not enabled on this node (AIR_PARTNER_ID / PlayerProfile)' });
         let body; try { body = await readBody(req); } catch (e) { return json(res, 400, { error: e.message }); }
-        // Bonding THIS node is the operator's act: from this machine only. Open to the tunnel, any AIR account could
-        // have its node-custodied proxy bind an unbonded node's key first and stand as its operator (10 Nov 2026).
-        if (url.pathname === '/air/bond' && !isLoopback(req)) return json(res, 403, { error: 'a node is bonded from its own machine only (open http://localhost:' + actualPort + '/)' });
+        // Bonding THIS node is the operator's act: from this machine, and from the operator's own page. Open to the
+        // tunnel, any AIR account could have its node-custodied proxy bind an unbonded node's key first and stand as
+        // its operator (10 Nov 2026); open to any page, any site in the operator's browser could do the same with
+        // its owner's token (25 Nov 2026).
+        if (url.pathname === '/air/bond' && refuseUnlessOperator(req, res, 'a node is bonded')) return;
         let who; try { who = await airVerifier.verify(body.token); } catch (e) { return json(res, 401, { error: `air token: ${e.message}` }); }
         try {
           if (url.pathname === '/air/bond') { const r = await proxies.bond({ sub: who.sub }); await readMyBond({ force: true }).catch(() => {}); return json(res, 200, r); }
