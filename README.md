@@ -3,14 +3,14 @@
 </p>
 
 <h1 align="center">litnode</h1>
-<p align="center"><b>Run a node: <a href="docs/OPERATORS.md">operator guide</a> · play: <a href="https://arcade.litvm.games">arcade.litvm.games</a></b></p>
+<p align="center"><b>Play: <a href="https://arcade.litvm.games">arcade.litvm.games</a> · run a node: <a href="docs/OPERATORS.md">operator guide</a> · help out: <a href="CONTRIBUTING.md">contributing and testing</a></b></p>
 
 <p align="center">
-  <img src="docs/images/home.png" width="800" alt="litnode arcade — home dashboard">
+  <img src="docs/images/home.png" width="800" alt="The arcade's home page: node status, sign-in and the game library">
 </p>
 
 <p align="center">
-  <i>That's a real screenshot. This node, right now, serving that page.</i>
+  <i>A real capture of arcade.litvm.games (13 Dec 2026, litnode 0.12.7): the node's uptime, mesh work and bond, served by the node itself.</i>
 </p>
 
 ## 🕹️ What is this, actually
@@ -38,32 +38,44 @@ with, it gets ignored.
 
 ## 🎮 The arcade, in pictures
 
+Every screenshot here is a capture of the live product, not a mock-up.
+
 <table>
 <tr>
 <td width="50%">
-<img src="docs/images/arcade.png" width="420" alt="Arcade — the game library"><br>
-<b>Arcade</b> — every game on the mesh, one screen.
+<img src="docs/images/arcade.png" width="420" alt="Arcade: the Control Plane download strip and the featured title playing"><br>
+<b>Arcade</b>: every title on the mesh, the featured one playable in place.
 </td>
 <td width="50%">
-<img src="docs/images/game.png" width="420" alt="Agent Fighter game page"><br>
-<b>Game page</b> — controls, live leaderboard, your record.
+<img src="docs/images/game.png" width="420" alt="Agent Fighter's page: find match, play now, leaderboard and controls"><br>
+<b>A title's page</b>: play now, find a ranked match, the live leaderboard and your record.
 </td>
 </tr>
 <tr>
 <td width="50%">
-<img src="docs/images/ranks.png" width="420" alt="Ranks — global leaderboard"><br>
-<b>Ranks</b> — ladders computed from replayed matches, not a database anyone can edit.
+<img src="docs/images/ranks.png" width="420" alt="Ranks: per-title ladders"><br>
+<b>Ranks</b>: ladders folded from settled matches, recomputable by any node.
 </td>
 <td width="50%">
-<img src="docs/images/node.png" width="420" alt="Node page — uptime and mesh work"><br>
-<b>Your node</b> — uptime, what it's settled and witnessed, what it's bonded.
+<img src="docs/images/cards.png" width="420" alt="Cards: Rapture Cards NFTs read from litVM"><br>
+<b>Cards</b>: NFTs read straight from litVM, for any wallet.
+</td>
+</tr>
+<tr>
+<td width="50%">
+<img src="docs/images/node.png" width="420" alt="Nodes: signed status, setup checklist, node identity and release state"><br>
+<b>Your node</b>: signed status, the setup checklist, and the release it runs.
+</td>
+<td width="50%">
+<img src="docs/images/download.png" width="420" alt="Download: the LITNODE Control Plane installer with its checksum and install steps"><br>
+<b>Download</b>: the Windows Control Plane, its SHA-256 and the install steps.
 </td>
 </tr>
 </table>
 
 ## 🏟️ Titles on the mesh
 
-Four games settle on the mesh as of 0.12.4. Each one settles at a **proof
+Four games settle on the mesh (titles as of 0.12.4; build hashes below were read 7 Nov 2026). Each one settles at a **proof
 level** that says how much of the result anyone can check for themselves:
 
 | Level | Name | What it means |
@@ -135,15 +147,17 @@ troubleshooting. About 30 minutes, free testnet tokens. The short version:
    `TUNNEL=quick` (needs `cloudflared`).
 3. **Start** it (`start-node.cmd`, or `npm run host -- start --detach`)
    and open **http://localhost:7801/#/node**.
-4. **Bond** from that page with a fresh browser wallet on litVM LiteForge:
+4. **Bond** from that page with a fresh browser wallet on litVM LiteForge
+   (gas from the [faucet](https://faucet.testnet.liteforge.zeeve.net)):
    faucet tLITVM, bond 1 tLITVM, set and fund the hot key.
 5. **Keep it running** (`install-task.cmd` as admin, or
    `npm run host -- install-service`) and apply updates when the page
    offers one.
 
 <p align="center">
-  <img src="docs/images/control-plane-network.png" width="800" alt="LITNODE Control Plane — mesh topology view">
+  <img src="docs/images/control-plane.png" width="800" alt="LITNODE Control Plane: health, peers, hot-key gas, chain lag, fleet, activity and node chat">
 </p>
+<p align="center"><i>The Control Plane running the publisher's node on 0.12.7.</i></p>
 
 From a source checkout, the `npm run host` harness does every step as
 one non-interactive command and tells you the next one
@@ -162,16 +176,33 @@ npm run host -- status          # every stage, and the one next command to run
 Just the cabinet UI, pointed at some other node: `npm run cabinet`
 (http://127.0.0.1:5180, set the node URL in the footer).
 
-## 🧪 Running the tests
+## 🧪 Testing and contributing
+
+**[CONTRIBUTING.md](CONTRIBUTING.md) is the guide for testers and
+contributors.** It has three testing tracks, each with a checklist of what
+you should see:
+
+| Track | Time | You need |
+|---|---|---|
+| **A. Play the arcade** | ~15 min | A browser |
+| **B. Run a node on the testnet** | ~30–45 min | Windows (Control Plane) or Node.js 20+, a fresh wallet |
+| **C. A local mesh on your machine** | ~10 min | A source checkout; no wallet, no chain |
+
+It also covers how to report a bug well, the code layout and style, the
+area guides (node, arcade, protocol, titles, contracts), and how pull
+requests are reviewed.
+
+The test suite:
 
 ```bash
 npm test
 ```
 
-Every suite in `demo/` (69 at 0.12.4; `demo/pack.test.mjs` fails when one
-is left out of the list), run one at a time on purpose (replaying a match
-spins up a real sandboxed process, so we don't parallelize it). This has to
-be green before anything ships.
+Every suite in `demo/` (72 at 0.12.7, 342 tests; `demo/pack.test.mjs`
+fails when one is left out of the list), run one at a time on purpose:
+replaying a match spins up a real sandboxed process, so we don't
+parallelize it. Expect 10+ minutes. It has to be green before anything
+ships; `node --test demo/<suite>.test.mjs` runs one suite while you work.
 
 ## 🗺️ Repo map
 
@@ -207,6 +238,7 @@ and `data/` (node identities and ledgers — private keys live there).
 | Run a node as a pilot operator | [docs/OPERATORS.md](docs/OPERATORS.md) |
 | Operate a node long-term: keys, releases, evidence | [docs/RUNBOOK.md](docs/RUNBOOK.md) |
 | See what's built vs. still spec | [BUILD-SPEC.md](BUILD-SPEC.md) |
+| Test the product or send a change | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | Sign in players with a wallet | [docs/WALLET-IDENTITY.md](docs/WALLET-IDENTITY.md) |
 
 The full docs index, endpoint list, and mesh-config reference used to
@@ -228,4 +260,4 @@ Live arcade if you just want to look around first: **https://arcade.litvm.games*
 
 ---
 
-<sub>Apache-2.0 · questions and contributions welcome — open an issue.</sub>
+<sub>Apache-2.0 · questions and contributions welcome: start with <a href="CONTRIBUTING.md">CONTRIBUTING.md</a>, or open an issue.</sub>
