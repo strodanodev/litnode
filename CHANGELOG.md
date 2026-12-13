@@ -3,7 +3,15 @@
 All notable changes to litnode and the LIT GAMES cabinet. Format loosely
 follows [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [0.12.7] — 2026-12-13 — audit P0: player-key proof for AIR binds, /air/bond origin check; peer stakes in one read
+
+### Faster peer stake reads — audit of 25 Nov 2026 (§4.2, P2)
+
+- **One `nodeOf` per peer, three in flight** (`node/chain.js` `standings`). The node read `standingOf` and then
+  `witnessEligible` for every peer, one after another, every 15 s, and the chain half of the tick (blocks, MatchBook,
+  profiles, titles) waited behind it: about 96 s per round at 200 peers. `nodeOf` answers both on generation 3
+  (live) and 4. A contract without it (v2) falls back to the old two reads and is not asked again; an RPC failure is
+  not taken for a v2 contract. Test: `demo/stake-reads.test.mjs`.
 
 ### Security — audit of 25 Nov 2026 (`audit/auth-binding-2026-11-25.md`, P0)
 

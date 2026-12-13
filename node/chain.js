@@ -7,7 +7,7 @@ import { standingCall, decodeStanding, nodeOfCall, decodeNode, adminIsContractCa
 import { statusOfCall, decodeStatus } from '../protocol/release.js';
 import { buildStatusCall, decodeBuildStatus, titleOfCall, decodeTitle } from '../protocol/title.js';
 import { ownerOfKeyCall, decodeOwner, nameOfCall, decodeString } from '../protocol/profile.js';
-import { readDirectoryKeys, entryOfCall, decodeEntry } from '../protocol/directory.js';
+import { readDirectoryKeys, entryOfCall, decodeEntry, mapLimit } from '../protocol/directory.js';
 import { readAgent } from '../protocol/registry.js';
 
 /** An RPC URL as the dashboard may show it: no credentials, no query, and a path segment that looks like an
@@ -23,6 +23,8 @@ export const redactRpc = (url) => {
 export const rpcList = (rpc) => (Array.isArray(rpc) ? rpc : String(rpc ?? '').split(',')).map((s) => String(s).trim()).filter(Boolean);
 
 const BENCH_MS = 60_000, BENCH_MAX_MS = 10 * 60_000;
+/** Peer stake reads in flight at once (audit 25 Nov §4.2). */
+const STANDING_READS = 3;
 // A rate limit is not a hiccup: retrying it makes it worse. Caldera's public gateway answered "429" and
 // "Bandwidth limit exceeded" to the desktop node 42 times a second on 9 Oct 2026, every call retried, while its
 // view of the chain sat four minutes behind. A rate-limited endpoint is paused for RATE_MS, doubling while the
@@ -176,21 +178,43 @@ export function createChain({ rpc, offline = false, nodeStake = null, playerProf
     return null; // chain reachable, block not yet seen → wait
   };
 
-  /** NodeStake.standingOf for many keys. Missing contract → null (dev mesh). */
+  /** Standing (operator, amount, active, eligible) for many keys. Missing contract → null (dev mesh).
+   *  One `nodeOf` per key on v3+ (it answers standingOf and witnessEligible together), STANDING_READS in
+   *  flight (audit 25 Nov §4.2: 200 peers took ~96 s sequentially and held up the chain tick). A contract
+   *  without nodeOf (v2) falls back to standingOf (+ witnessEligible), and is never asked nodeOf again. */
   let stakeIsV3 = null; // witnessEligible answered once → v3; reverted once → v2, never asked again
+  let hasNodeOf = null; // nodeOf answered once → use it; failed while standingOf answered → never ask again
+  const ZERO = '0x0000000000000000000000000000000000000000';
+  const legacyStanding = async (nodeId) => {
+    const s = decodeStanding(await call('eth_call', [standingCall(nodeStake, nodeId), 'latest']));
+    if (stakeIsV3 !== false && s.active) {
+      try { s.eligible = decodeBool(await call('eth_call', [witnessEligibleCall(nodeStake, nodeId), 'latest'])); stakeIsV3 = true; }
+      catch { if (stakeIsV3 === null) stakeIsV3 = false; }
+    }
+    return s;
+  };
+  const standingOne = async (nodeId) => {
+    if (hasNodeOf !== false) {
+      try {
+        const n = decodeNode(await call('eth_call', [nodeOfCall(nodeStake, nodeId), 'latest']));
+        hasNodeOf = true;
+        return { operator: n.operator ?? ZERO, amount: n.amount, active: n.active, ...(n.active ? { eligible: n.eligible } : {}) };
+      } catch (e) {
+        if (hasNodeOf === true) throw e; // the contract has nodeOf: this is an RPC failure, not a v2 contract
+        const s = await legacyStanding(nodeId); // throws on an RPC failure, leaving hasNodeOf unknown
+        hasNodeOf = false;
+        return s;
+      }
+    }
+    return legacyStanding(nodeId);
+  };
   const standings = async (nodeIds) => {
     if (!nodeStake || offline) return null;
+    const read = await mapLimit(nodeIds, STANDING_READS, async (nodeId) => {
+      try { return await standingOne(nodeId); } catch (e) { lastError = String(e.message ?? e); return undefined; }
+    });
     const out = {};
-    for (const nodeId of nodeIds) {
-      try {
-        const res = await call('eth_call', [standingCall(nodeStake, nodeId), 'latest']);
-        out[nodeId] = decodeStanding(res);
-        if (stakeIsV3 !== false && out[nodeId].active) {
-          try { out[nodeId].eligible = decodeBool(await call('eth_call', [witnessEligibleCall(nodeStake, nodeId), 'latest'])); stakeIsV3 = true; }
-          catch { if (stakeIsV3 === null) stakeIsV3 = false; }
-        }
-      } catch (e) { lastError = String(e.message ?? e); }
-    }
+    nodeIds.forEach((nodeId, i) => { if (read[i]) out[nodeId] = read[i]; });
     return out;
   };
   /** NodeStake.standingOf for ONE key AT a block — a placement's pinned beacon block: the stake table of the
