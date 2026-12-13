@@ -411,9 +411,15 @@ product, not mock-ups.
 Please **don't open a public issue for a vulnerability**: anything that
 lets someone forge a result, spend another node's gas, bind or take over
 someone else's player key or profile, get a node to run code it
-shouldn't, or read a node's keys. Open an issue titled **"Security
-contact request"** with no details, and a maintainer will give you a
-private channel.
+shouldn't, or read a node's keys.
+
+Report it privately instead: on the repository's
+[Security tab](https://github.com/strodanodev/litnode/security), press
+**Report a vulnerability**
+([direct link](https://github.com/strodanodev/litnode/security/advisories/new)).
+Only the maintainers see the report, and you can discuss the fix with them
+there. Include what an attacker can do, the steps to reproduce it, and the
+litnode version.
 
 Past audits and their remediation notes are in [`audit/`](audit/); reading
 the most recent one is the fastest way to see what has already been
