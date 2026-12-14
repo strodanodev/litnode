@@ -20,7 +20,6 @@ import { levelOf as levelFromXp } from './protocol/progression.js';
 import { NODE_URL, GAMES as CONFIG_GAMES } from './config.js';
 import * as nfts from './nfts.js';
 import { identicon, fileToAvatar } from './avatar.js';
-import { paintBackdrop } from './bg.js';
 import { sample, slots, uptimePct, fmtDuration, ring, strip, heatmap } from './uptime.js';
 import { readStake } from './chain.js';
 import { rankedCapacity } from './quorum.js';
@@ -33,7 +32,7 @@ import { CHAIN } from './config.js';
 import { CABINET_VERSION } from './version.js';
 import { CONTRACTS } from './contracts.js';
 import { readFleet, describeEvent, checklist as fleetChecklist, ago } from './fleet.js';
-import { arcadeBanner, downloadPage } from './download.js';
+import { runNodeCard, downloadPage } from './download.js';
 import { renderBuild } from './build.js';
 import * as ro3 from './ro3.js';
 import { loadReceipt, renderReceipt } from './receipt.js';
@@ -65,6 +64,8 @@ const api = async (path) => (await fetch(`${nodeUrl()}${path}`, { signal: AbortS
 const GAMES = [...CONFIG_GAMES];
 const PRIMARY = GAMES.find((g) => g.rulesetId) ?? GAMES[0];
 const ACCENTS = ['#ffb84a', '#4ad7ff', '#c77dff', '#ff6b4a', '#7cff4a'];
+/** 'FLOOD CONTROL' → 'Flood Control'. Only all-caps names change; short all-letter words (TCG, AI, RO3) stay. */
+const niceTitle = (t) => { const s = String(t); return s !== s.toUpperCase() || !/[A-Z]/.test(s) ? s : s.split(/(\s+)/).map((w) => (/^[A-Z0-9]{1,3}$/.test(w) && /\d|^(AI|TCG|NFT|PVP|MMO)$/.test(w) ? w : w.charAt(0) + w.slice(1).toLowerCase())).join(''); };
 function mergeMeshTitles(titles) {
   let changed = false;
   for (const t of titles ?? []) {
@@ -80,9 +81,9 @@ function mergeMeshTitles(titles) {
     const url = safeHttpUrl(d.url), cover = safeHttpUrl(d.cover);
     const hosts = Array.isArray(t.hosts) ? t.hosts.length : 0;
     GAMES.push({
-      id: t.rulesetId.replace(/\.v\d+$/, ''), title: String(d.title), accent: safeAccent(d.accent, ACCENTS[GAMES.length % ACCENTS.length]),
+      id: t.rulesetId.replace(/\.v\d+$/, ''), title: niceTitle(d.title), accent: safeAccent(d.accent, ACCENTS[GAMES.length % ACCENTS.length]),
       tagline: typeof d.description === 'string' ? d.description : 'Hosted on the mesh.', description: typeof d.description === 'string' ? d.description : `A title hosted by ${hosts} node${hosts === 1 ? '' : 's'} on the litVM Games mesh.`,
-      controls: Array.isArray(d.controls) ? d.controls.map(String) : [], modes: Array.isArray(t.modes) ? t.modes.map(String) : [], players: t.kind === 'attested' ? 'attested' : `${Array.isArray(t.participants) ? t.participants.join('/') : t.participants}P`,
+      controls: Array.isArray(d.controls) ? d.controls.map(String) : [], modes: Array.isArray(t.modes) ? t.modes.map(String) : [], players: t.participants == null ? '' : `${Array.isArray(t.participants) ? t.participants.join('/') : t.participants}P`,
       url, cover, rulesetId: t.rulesetId, buildHash: t.buildHash,
       kind: t.kind === 'attested' ? 'attested' : 'replayable', status: t.kind === 'attested' ? 'attested' : 'mesh', tags: ['MESH', ...(t.published ? ['PUBLISHED'] : t.bondedHosts ? ['BONDED HOST'] : [])], badge: url ? new URL(url).host : 'mesh', playable: !!url, mesh: true,
     });
@@ -257,19 +258,13 @@ function statValue(k, line) {
   return v.toLocaleString();
 }
 const statTiles = (rid, line, n) => `<div class="tstats">${statNames(rid, n).map((k) => `<div class="stat"><div class="k">${esc(statLabel(k))}</div><div class="v">${statValue(k, line)}</div></div>`).join('')}</div>`;
-/** The profile's per-title block: each title's own stats under my key; titles with none are left out. */
-function titleStats() {
-  const rows = GAMES.filter((g) => g.rulesetId && hasTitleStats(g.rulesetId, S.stats[g.rulesetId]?.[player.id]));
-  if (!rows.length) return '';
-  return `<div class="section-h"><h4>Per title</h4></div>${rows.map((g) => { const line = S.stats[g.rulesetId][player.id]; return `<a class="tline" href="#/game/${g.id}"><div class="tt">${esc(g.title)}<span>${line.matches} match${line.matches === 1 ? '' : 'es'} ›</span></div>${statTiles(g.rulesetId, line, 4)}</a>`; }).join('')}`;
-}
 
 // ═══════════════════════════════════════════════ chrome ══
 function renderChrome() {
   const acct = account();
   const signedIn = !!acct;
   $('login-btn').hidden = signedIn; $('me').hidden = !signedIn;
-  $('login-btn').textContent = Ai.busy || Wl.busy ? 'SIGNING IN…' : 'LOGIN';
+  $('login-btn').textContent = Ai.busy || Wl.busy ? 'Signing in…' : 'Sign in';
   if (signedIn) {
     $('me-avatar').src = player.avatar;
     $('me-name').textContent = acct.name;
@@ -279,20 +274,13 @@ function renderChrome() {
     if (!$('me-menu').hidden) setHtml($('me-menu'), meMenu(acct));
   } else closeMenu();
   renderLogin();
-  $('node-pill').classList.toggle('on', S.online);
-  const h = S.health;
-  $('node-text').textContent = S.online ? `${S.viaSeed && nodeUrl() === seedUrl ? 'SEED' : 'NODE'} ${h.bonded ? 'BONDED' : h.bonded === false ? 'UNBONDED' : 'ONLINE'} · ${h.peers} PEER${h.peers === 1 ? '' : 'S'}` : S.checked ? 'NODE OFFLINE' : 'CONNECTING…';
+  // The chip answers one question: is there a node on this PC? (A seed still serves casual play.)
+  const local = isLoopbackNode(), h = S.health;
+  $('node-pill').classList.toggle('on', S.online && local);
+  $('node-pill').classList.toggle('remote', S.online && !local);
+  $('node-text').textContent = !S.checked && !S.online ? 'Connecting…' : S.online && local ? `Node online · ${h.peers} peer${h.peers === 1 ? '' : 's'}` : S.online ? 'Using a seed node' : local ? 'No node on this PC' : 'Node offline';
+  if (!$('node-menu').hidden) setHtml($('node-menu'), nodeMenu());
 
-  // dashboard is a front onto the node's own data — grey it out while the
-  // node can't be reached, with sign-in as the way back in (it needs a node
-  // to mint/ask the litVM profile, so a successful sign-in implies it's up).
-  const locked = S.checked && !S.online;
-  document.body.classList.toggle('dash-locked', locked);
-  const lock = $('dash-lock');
-  lock.hidden = !locked;
-  if (locked) {
-    lock.innerHTML = `<span class="dash-lock-msg">Node offline${signedIn ? ' — reconnect your node to resume the dashboard' : ' — sign in to activate the dashboard'}</span>${signedIn ? '' : '<button id="dash-lock-btn" class="btn primary sm">Login</button>'}`;
-  }
 }
 
 
@@ -322,7 +310,7 @@ function nodePanel({ compact = true } = {}) {
   const purse = S.fleet?.chain?.matchBook?.purse ?? null;
   const since = S.online && h.startedAt ? new Date(h.startedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
   const uptimeCol = `
-    <div class="up-ring">${ring(u24.pct, { color: S.online ? '#7ef0a8' : '#ff7b8a', label: '24H UPTIME', sub: u24.observedSlots ? `${u24.observedSlots} × 10 min seen` : 'unobserved' })}</div>
+    <div class="up-ring">${ring(u24.pct, { color: S.online ? '#5dcaa5' : '#f09595', label: '24H UPTIME', sub: u24.observedSlots ? `${u24.observedSlots} × 10 min seen` : 'unobserved' })}</div>
     <div class="up-meta">
       <div class="kv2"><span class="k">Up</span><span class="v" title="${since ? `since ${esc(since)}` : ''}">${S.online ? fmtDuration(h.uptimeMs) : '—'}</span></div>
       <div class="kv2"><span class="k">7 days</span><span class="v">${u7.pct == null ? '—' : `${u7.pct.toFixed(1)}%`}</span></div>
@@ -361,7 +349,7 @@ function nodePanel({ compact = true } = {}) {
 
 // ═══════════════════════════════════════════════ pieces ══
 const panel = (title, body, more = '', cls = '') => `<section class="panel ${cls}"><div class="panel-h"><h3>${title}</h3>${more}</div><div class="panel-b">${body}</div></section>`;
-const moreLink = (href, label = 'view all') => `<a class="more" href="${href}">${label} ›</a>`;
+const moreLink = (href, label = 'View all') => `<a class="more" href="${href}">${label} ›</a>`;
 /** Settlement v4 proof levels, one word each, with what a reader should take from it (docs/SETTLEMENT-STANDARD.md §2). */
 const PROOF = {
   verified: ['proof live', 'L3 verified: independent nodes replayed the player-signed input log. Ranked results count on the official ladder.'],
@@ -379,13 +367,19 @@ const titleProof = (g) => {
   if ((g.kind ?? (g.status === 'attested' ? 'attested' : 'replayable')) === 'replayable') return 'verified';
   return (S.deltas[g.rulesetId] ?? []).some((d) => d.proof === 'checkable') ? 'checkable' : 'attested';
 };
-/** A title is "on the mesh" only with a ruleset a node runs; anything else is hosted by its studio and says so. */
-const gameTag = (g) => (g?.rulesetId ? proofTag(titleProof(g)) : '<span class="tag" title="Played at the studio\'s own site; no node settles its matches yet.">not on the mesh</span>');
-const settledBy = (g) => ({ verified: 'replay of the player-signed input log (L3 verified)', checkable: "the court's replay, log held by the mesh, verifier registered (L2 checkable)", attested: "the court's signed report, checked against the rules (L1 attested)" }[titleProof(g)] ?? 'not on the mesh yet');
+/** One badge per game, in three words. The four proof levels (L0–L3) stay in the protocol and on each match page:
+ *  Verified = L3 (the network replays every result), Reported = L1–L2 (the game's server signs, a node checks),
+ *  Community = no ruleset here (hosted, results not tracked). */
+const BADGE = {
+  verified: ['live', 'Verified', 'The node network replays every result. Ranked wins count on the official ladder.'],
+  reported: ['reported', 'Reported', 'The game’s own server signs each result and a node checks it against the rules.'],
+  community: ['', 'Community', 'Hosted for the community. Results are not tracked here.'],
+};
+const badgeOf = (g) => (!g?.rulesetId ? 'community' : titleProof(g) === 'verified' ? 'verified' : 'reported');
+const gameTag = (g) => { const [cls, word, tip] = BADGE[badgeOf(g)]; return `<span class="tag ${cls}" title="${esc(tip)}">${word}</span>`; };
+const settledBy = (g) => ({ verified: 'Nodes replay the players’ signed inputs (L3)', checkable: 'The game’s server replays it; anyone can re-run it (L2)', attested: 'The game’s server signs it; a node checks the rules (L1)' }[titleProof(g)] ?? 'Not tracked here');
 /** What backs a result, in one word: verified (players signed + independent witness agreed), disputed, or unverified — and whether it counts. */
 const verifyTag = (d) => d.chain === 'final' ? '<span class="tag live" title="finalized on chain: committed before play, settled by the host, attested by three witnesses; counts toward the official ladder">final on chain</span>' : d.chain === 'void' ? '<span class="tag court" title="voided on chain: the witnesses disagreed, or the host never settled">voided</span>' : d.chain && d.chain !== 'none' ? `<span class="tag" title="on chain, ${esc(d.chain)}: attestations still arriving">on chain · ${esc(d.chain)}</span>` : d.verification === 'verified' ? `<span class="tag live" title="players signed, an independent witness reached the same result${d.official ? '; counts toward the official ladder' : ''}">verified${d.official ? '' : ' · unofficial'}</span>` : d.verification === 'disputed' ? '<span class="tag court" title="a witness recomputed a different result">disputed</span>' : `<span class="tag" title="${esc(d.attestation ?? '')}: not independently verified; not on the official ladder">unverified</span>`;
-const statusTag = (g) => g.status === 'attested' ? '<span class="tag court">Court</span>' : g.status === 'external' ? '<span class="tag hosted">Hosted</span>' : g.status === 'mesh' ? '<span class="tag hosted">Mesh</span>' : g.status === 'community' ? '<span class="tag hosted" title="Run by their hosts on the LITNODE mesh; not settled">Community servers</span>' : '';
-const tagRow = (g) => `<div class="chips">${(g.tags ?? []).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}${statusTag(g)}</div>`;
 /** Rank badge: the number inside bracket ticks. */
 const rankBadge = (n, color) => {
   const ticks = [];
@@ -404,7 +398,7 @@ const tierOf = (level) => TIERS.find(([min]) => level >= min)[1];
 const RELEASES = 'https://github.com/strodanodev/litnode/releases/latest';
 // docs/OPERATORS.md: the one step-by-step page for a new operator (install, wallet bonding, troubleshooting).
 const OPERATOR_GUIDE = 'https://github.com/strodanodev/litnode/blob/master/docs/OPERATORS.md';
-const nodeHint = () => (S.online ? '' : !S.checked ? '<div class="empty">Connecting to the node…</div>' : `<div class="empty">No node on this machine. <a class="link" href="#/download">Download the Control Plane</a> (Windows), run it, reload. <a class="link" href="#/node">Details ›</a></div>`);
+const nodeHint = () => (S.online ? '' : !S.checked ? '<div class="empty">Connecting…</div>' : `<div class="empty">Scores load when a node is reachable. <a class="link" href="#/node">Node status ›</a></div>`);
 
 // Universal login (docs/UNIVERSAL-LOGIN.md): AIR signs the player in, the
 // node gives the account a litVM proxy wallet + profile and binds this key.
@@ -498,7 +492,7 @@ function meMenu(a) {
 }
 function openMenu() { const a = account(); if (!a) return; const m = $('me-menu'); setHtml(m, meMenu(a)); m.hidden = false; $('me-chip').setAttribute('aria-expanded', 'true'); }
 function closeMenu() { const m = $('me-menu'); if (m && !m.hidden) { m.hidden = true; $('me-chip').setAttribute('aria-expanded', 'false'); } }
-$('me-chip').addEventListener('click', (e) => { e.stopPropagation(); $('me-menu').hidden ? openMenu() : closeMenu(); });
+$('me-chip').addEventListener('click', (e) => { e.stopPropagation(); closeNodeMenu(); $('me-menu').hidden ? openMenu() : closeMenu(); });
 $('me-menu').addEventListener('click', async (e) => {
   const t = e.target.closest('a,button'); if (!t) return;
   if (t.dataset.copy) { e.stopPropagation(); try { await navigator.clipboard.writeText(t.dataset.copy); t.textContent = 'copied'; setTimeout(() => { t.textContent = 'copy'; }, 1200); } catch { /* no clipboard */ } return; }
@@ -509,6 +503,32 @@ $('me-menu').addEventListener('click', async (e) => {
 document.addEventListener('click', (e) => { if (!e.target.closest('#me')) closeMenu(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 window.addEventListener('hashchange', closeMenu);
+
+/** The status chip's menu: what the arcade is connected to, and the three things to do about it. */
+function nodeMenu() {
+  const h = S.health, local = isLoopbackNode();
+  let host = nodeUrl(); try { host = new URL(host).host; } catch { /* not a URL: show it as typed */ }
+  const [state, title, note] = !S.checked && !S.online ? ['', 'Connecting…', `Reaching ${esc(host)}.`]
+    : S.online && local ? ['on', 'Node running on this PC', 'Manage it from the Control Plane in your Windows tray.']
+    : S.online ? ['remote', 'Connected through a seed node', 'Casual games work. Run your own node to host matches and play ranked.']
+    : ['off', local ? 'No node on this PC' : 'Can’t reach the node', local ? 'Start the Control Plane, or install it below.' : 'It may be restarting. Try again in a minute or pick another node.'];
+  const facts = S.online ? `<dl class="nm-kv"><dt>Address</dt><dd class="mono">${esc(host)}</dd><dt>Version</dt><dd class="mono">${esc(h.version ?? '?')}${h.update?.available ? ` · ${esc(h.update.latest)} available` : ''}</dd>
+    <dt>Peers</dt><dd>${h.peers}</dd><dt>Bond</dt><dd>${h.bonded ? 'Bonded' : h.bonded === false ? 'Not bonded' : 'Unknown'}</dd></dl>` : `<dl class="nm-kv"><dt>Address</dt><dd class="mono">${esc(host)}</dd></dl>`;
+  return `<div class="nm-head"><span class="dot ${state}"></span><div><b>${title}</b><small>${note}</small></div></div>${facts}
+    <div class="nm-links">
+      <a href="#/node" role="menuitem">Node status</a>
+      ${S.online && local ? '' : '<a href="#/download" role="menuitem" class="nm-pri">Download Control Plane</a>'}
+      <button type="button" role="menuitem" data-nm-edit>Change node address</button>
+      <a href="${OPERATOR_GUIDE}" target="_blank" rel="noopener" role="menuitem">Operator guide ↗</a>
+    </div>`;
+}
+function openNodeMenu() { const m = $('node-menu'); setHtml(m, nodeMenu()); m.hidden = false; $('node-pill').setAttribute('aria-expanded', 'true'); }
+function closeNodeMenu() { const m = $('node-menu'); if (m && !m.hidden) { m.hidden = true; $('node-pill').setAttribute('aria-expanded', 'false'); } }
+$('node-pill').addEventListener('click', (e) => { e.stopPropagation(); closeMenu(); $('node-menu').hidden ? openNodeMenu() : closeNodeMenu(); });
+$('node-menu').addEventListener('click', (e) => { const t = e.target.closest('a,button'); if (!t) return; closeNodeMenu(); if ('nmEdit' in t.dataset) editNode(); });
+document.addEventListener('click', (e) => { if (!e.target.closest('#nodec')) closeNodeMenu(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeNodeMenu(); });
+window.addEventListener('hashchange', closeNodeMenu);
 
 const Lg = { open: false };
 function openLogin() { const d = $('login'); Lg.open = true; renderLogin(); if (!d.open) d.showModal(); }
@@ -589,43 +609,34 @@ async function signInWithWallet() {
   } catch (e) { Wl.error = e?.message ?? String(e); }
   Wl.busy = ''; render();
 }
-function profilePanel() {
+/** Play, signed in: the player's standing in one card. The rating chart lives on Ranks. */
+function progressPanel() {
   const t = myTotals();
   // The node's fold of results final on chain; an old node without /progress: the estimate from /stats.
-  const L = progressLine(PRIMARY.rulesetId) ?? levelOf(t.wins * 60 + (t.matches - t.wins) * 20);
+  const L = myLevel();
   const row = PRIMARY.rulesetId ? myBoardRow(PRIMARY.rulesetId) : null;
-  const rank = row ? `#${row.rank}` : '—';
-  const rating = row ? row.rating : 1200;
-  return panel('Profile', `
+  return panel('Your progress', `
     <div class="who">
-      <div class="avatar-wrap"><img src="${player.avatar}" alt="" /><button id="avatar-btn" title="change photo">✎</button></div>
+      <div class="avatar-wrap"><img src="${player.avatar}" alt="" /><button id="avatar-btn" title="Change photo" aria-label="Change photo">✎</button></div>
       <div style="min-width:0">
-        <h2>${esc(player.name)} <button class="link" id="name-btn" title="rename">✎</button></h2>
+        <h2>${esc(player.name)} <button class="link" id="name-btn" title="Rename" aria-label="Rename">✎</button></h2>
         <div class="sub">Level ${L.level} · ${tierOf(L.level)}</div>
-        <span class="token" title="${esc(player.id)}">${player.guest ? 'guest' : 'ed25519'}:${player.id.slice(0, 8)}…${player.id.slice(-4)}</span>
         ${walletLine()}
       </div>
     </div>
-    <div class="xp"><div class="row"><span>LEVEL ${L.level}</span><span>${L.xp} / ${L.next} XP</span></div><div class="bar"><i style="width:${pct(L.xp, L.next)}%"></i></div></div>
+    <div class="xp"><div class="row"><span>${L.xp} / ${L.next} XP</span><span>to level ${L.level + 1}</span></div><div class="bar"><i style="width:${pct(L.xp, L.next)}%"></i></div></div>
     <div class="stats4">
-      <div class="stat"><div class="k">Global rank</div><div class="v">${rank}</div></div>
+      <div class="stat"><div class="k">Rank</div><div class="v">${row ? `#${row.rank}` : '—'}</div></div>
       <div class="stat"><div class="k">Win rate</div><div class="v">${pct(t.wins, t.matches)}<small>%</small></div></div>
       <div class="stat"><div class="k">Matches</div><div class="v">${t.matches}</div></div>
-      <div class="stat"><div class="k">Playtime</div><div class="v">${ticksToHours(t.ticks).toFixed(1)}<small>hrs</small></div></div>
-    </div>
-    <div class="two">
-      <div class="big"><div class="icon">◆</div><div><div class="k">Skill rating</div><div class="v">${rating}<small> ${row ? 'SR' : 'unrated'}</small></div></div></div>
-      <a class="big" href="#/cards"><div class="icon">▣</div><div><div class="k">Cards</div><div class="v">${Nf.groupsFor && Nf.groups ? Nf.groups.reduce((n, g) => n + Math.max(g.amount, g.onChain ?? 0), 0) : '—'}<small> NFTs</small></div></div></a>
-    </div>
-    ${titleStats()}
-    <div class="source">${S.online ? `Derived from ${t.matches} settled match${t.matches === 1 ? '' : 'es'} on the mesh. Account XP and cards sync with Agent Fighter.` : 'Start a node to load your mesh record.'}</div>
-  `, '', 'profile s4');
+      <div class="stat"><div class="k">Rating</div><div class="v">${row?.rating ?? '—'}</div></div>
+    </div>`, moreLink('#/leaderboards', 'Rating history'), 'prog');
 }
 
 function chartSvg(series) {
   const W = 600, H = 190, padL = 36, padR = 10, padT = 12, padB = 22;
   if (!series.length) {
-    return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><g class="grid">${[0, 1, 2, 3].map((i) => `<line x1="${padL}" x2="${W - padR}" y1="${padT + i * (H - padT - padB) / 3}" y2="${padT + i * (H - padT - padB) / 3}"/>`).join('')}</g><text class="axis" x="4" y="${H / 2}">1200</text></svg><div class="chart-empty">No settled matches yet — your rating curve starts with your first one.</div>`;
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><g class="grid">${[0, 1, 2, 3].map((i) => `<line x1="${padL}" x2="${W - padR}" y1="${padT + i * (H - padT - padB) / 3}" y2="${padT + i * (H - padT - padB) / 3}"/>`).join('')}</g><text class="axis" x="4" y="${H / 2}">1200</text></svg><div class="chart-empty">No ranked matches yet. Your rating line starts with your first one.</div>`;
   }
   const rs = series.map((s) => s.rating);
   const lo = Math.min(1200, ...rs) - 20, hi = Math.max(1200, ...rs) + 20;
@@ -636,7 +647,7 @@ function chartSvg(series) {
   const area = `${line} L${x(series.length - 1).toFixed(1)},${H - padB} L${x(0).toFixed(1)},${H - padB} Z`;
   const bars = series.map((s, i) => `<rect class="${s.res}" x="${(x(i) - 3).toFixed(1)}" y="${H - padB + 4}" width="6" height="6" rx="1"/>`).join('');
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
-    <defs><linearGradient id="areaGrad" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#33c6ff" stop-opacity=".35"/><stop offset="1" stop-color="#33c6ff" stop-opacity="0"/></linearGradient></defs>
+    <defs><linearGradient id="areaGrad" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#378add" stop-opacity=".35"/><stop offset="1" stop-color="#378add" stop-opacity="0"/></linearGradient></defs>
     <g class="grid">${[0, 1, 2, 3].map((i) => `<line x1="${padL}" x2="${W - padR}" y1="${padT + i * (H - padT - padB) / 3}" y2="${padT + i * (H - padT - padB) / 3}"/>`).join('')}</g>
     <text class="axis" x="4" y="${padT + 4}">${hi}</text><text class="axis" x="4" y="${H - padB}">${lo}</text>
     <path class="area" d="${area}"/><path class="line" d="${line}"/>
@@ -645,39 +656,24 @@ function chartSvg(series) {
   </svg>`;
 }
 
-/** Home, signed out: what an account gives, and the way in. No player data is shown. */
-function welcomePanel() {
-  return panel('Welcome', `<div class="welcome">
-      <h2 class="chrome">Play as yourself</h2>
-      <p>Sign in to keep your level, rank, match history and Cards on every device. Every match you play settles on the litVM mesh under your name.</p>
-      <div class="welcome-cta"><button type="button" class="btn primary" data-login>Login</button><span class="dim">Google, email or a wallet</span></div>
-      <ul class="welcome-perks"><li><b>Level & XP</b> from every settled match</li><li><b>Global rank</b> on each title’s ladder</li><li><b>Cards</b>: your litVM NFTs in one place</li></ul>
-    </div>`, '', 's9');
-}
+/** Play, signed out: one line on what signing in keeps. Playing never needs it. */
+const guestStrip = () => `<div class="guest"><span class="guest-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6"/><path d="M4.5 19.5c1.4-3.3 4.2-5 7.5-5s6.1 1.7 7.5 5"/></svg></span>
+  <div class="guest-txt"><b>Playing as a guest.</b> <span>Sign in to keep your level, rank and Cards on every device.</span></div>
+  <button type="button" class="btn primary sm" data-login>Sign in</button></div>`;
 function statsPanel() {
   const rid = PRIMARY.rulesetId;
   const hist = rid ? history(rid) : [];
   let streak = 0; for (let i = hist.length - 1; i >= 0 && hist[i].res === 'win'; i--) streak++;
   const best = hist.length ? Math.max(1200, ...hist.map((h) => h.rating)) : 1200;
   const avgLen = hist.length ? hist.reduce((s, h) => s + h.ticks, 0) / hist.length / 60 : 0;
-  return panel('Stats overview', `
-    <div class="chips" style="margin-bottom:10px"><span class="chip active">${esc(PRIMARY.title)}</span><span class="chip" style="cursor:default">rating · last ${Math.min(hist.length, 30)}</span></div>
+  return panel('Your rating', `
+    <div class="chips" style="margin-bottom:10px"><span class="chip active">${esc(PRIMARY.title)}</span><span class="chip" style="cursor:default">Last ${Math.min(hist.length, 30)} matches</span></div>
     <div class="chart-wrap">${chartSvg(hist.slice(-30))}</div>
     <div class="kpis">
       <div class="kpi"><div class="k">Avg match</div><div class="v">${avgLen ? `${Math.floor(avgLen / 60)}:${String(Math.round(avgLen % 60)).padStart(2, '0')}` : '—'}</div></div>
       <div class="kpi"><div class="k">Best rating</div><div class="v">${best}</div></div>
       <div class="kpi"><div class="k">Win streak</div><div class="v">${streak}</div></div>
-    </div>${nodeHint()}`, '', 's5');
-}
-
-function gamesPanel() {
-  const rows = GAMES.map((g, i) => `
-    <a class="grow" href="#/game/${g.id}" style="--ga:${g.accent}">
-      <div class="ico" style="${g.cover ? `background-image:url('${esc(g.cover)}')` : ''}">${g.cover ? '' : `0${i + 1}`}</div>
-      <div style="min-width:0"><div class="t">${esc(g.title)}${g.trademark === false ? '' : '<sup>™</sup>'}</div><div class="s">${esc(g.players)} · ${esc(g.modes.join(' / '))}</div></div>
-      <div class="right">${gameTag(g)}${g.playable ? `<button class="btn sm primary" data-play="${g.id}">Play</button>` : ''}</div>
-    </a>`).join('');
-  return panel('Game library', `<div class="glist">${rows}</div>`, moreLink('#/games', 'all games'), 's3');
+    </div>${nodeHint()}`, '', 'rating');
 }
 
 /** A title with no rating ladder (one seat, no Elo: FLOOD CONTROL) ranks by its lead stat instead; `byStat` names it. */
@@ -700,17 +696,16 @@ function boardTable(rid, limit, q = '', cols = 0) {
   const names = statNames(rid, cols);
   const tr = (r) => { const s = st[r.player] ?? {}; return `<tr class="${r.player === player.id ? 'me' : ''}"><td class="rank ${r.rank <= 3 ? 'top' : ''}">#${r.rank}</td><td><div class="pl"><img src="${r.player === player.id ? player.avatar : identicon(r.player, 40)}" alt=""/>${r.player === player.id ? esc(player.name) : short(r.player, 12)}</div></td><td class="num">${r.rating ?? '—'}</td><td class="num">${s.matches ?? 0}</td><td class="num">${s.wins ?? 0}</td><td class="num">${pct(s.wins ?? 0, s.matches ?? 0)}%</td>${names.map((k) => `<td class="num">${statValue(k, s)}</td>`).join('')}</tr>`; };
   if (!S.online) return nodeHint();
-  if (!rows.length) return attestedTitle(rid) ? '<div class="empty">No court-reported matches on this title yet. This ladder is attested: the title’s own court signs each result and the node checks it against the rules; nothing on it is replayed by witnesses or official.</div>' : '<div class="empty">No verified ranked matches on this title yet. The official ladder counts placed, player-signed, witness-verified results only; every settled match still shows in your record, labelled.</div>';
+  if (!rows.length) return '<div class="empty">No ranked results yet. Win a ranked match to open the board.</div>';
   const extra = me && !list.some((r) => r.player === player.id) ? `<tr><td colspan="${6 + names.length}" class="dim" style="text-align:center">…</td></tr>${tr(me)}` : '';
-  const byStat = rows.byStat ? `<div class="dim" style="margin:0 0 8px">no rating ladder on this title (one seat per run): ranked by ${esc(statLabel(rows.byStat).toLowerCase())}</div>` : '';
+  const byStat = rows.byStat ? `<div class="dim" style="margin:0 0 8px">Single-player game: ranked by ${esc(statLabel(rows.byStat).toLowerCase())}.</div>` : '';
   return `${attestedNote(rid)}${byStat}<div class="tablewrap"><table><thead><tr><th>Rank</th><th>Player</th><th class="num">Rating</th><th class="num">Matches</th><th class="num">Wins</th><th class="num">Win %</th>${names.map((k) => `<th class="num">${esc(statLabel(k))}</th>`).join('')}</tr></thead><tbody>${list.map(tr).join('')}${extra}</tbody></table></div>`;
 }
 /** A title whose results a court attests (defineAttestedTitle): its ladder is labelled so wherever it is drawn. */
 const attestedTitle = (rid) => GAMES.some((g) => g.rulesetId === rid && g.status === 'attested');
-const attestedNote = (rid) => attestedTitle(rid) ? '<div class="dim" style="margin:0 0 8px"><span class="tag court">attested</span> results signed by the title’s own court and checked against its rules, not replayed by witnesses — this ladder is never official</div>' : '';
+const attestedNote = (rid) => attestedTitle(rid) ? '<div class="dim" style="margin:0 0 8px"><span class="tag reported">Reported</span> Results come from the game’s own server and a node checks them. This ladder isn’t official.</div>' : '';
 let lbTab = PRIMARY.rulesetId;
 const lbTabs = () => `<div class="tabs">${GAMES.filter((g) => g.rulesetId).map((g) => `<button class="${g.rulesetId === lbTab ? 'active' : ''}" data-lb="${g.rulesetId}">${esc(g.title)}</button>`).join('')}</div>`;
-const leaderboardPanel = () => panel('Leaderboards', `${lbTabs()}<div style="margin-top:8px">${boardTable(lbTab, 8)}</div>`, moreLink('#/leaderboards'), 's5');
 
 // ---- Cards: the NFTs a wallet holds on litVM LiteForge (testnet), read by cabinet/nfts.js — the explorer lists,
 // the chain counts (balanceOf) and describes (tokenURI). Whose: an address typed on the page (or #/cards/0x…),
@@ -730,19 +725,19 @@ function cardsOwner() {
   return null;
 }
 let nfFrame = 0;
-const nfChanged = () => { Nf.ver++; if (nfFrame) return; nfFrame = requestAnimationFrame(() => { nfFrame = 0; if (route.name === 'cards') drawCards(); else if (route.name === 'home') renderHome(); }); };
+const nfChanged = () => { Nf.ver++; if (nfFrame) return; nfFrame = requestAnimationFrame(() => { nfFrame = 0; if (route.name === 'cards') drawCards(); else if (route.name === 'games') renderGames(); }); };
 /** Load what the page shows, once per owner (force: read again). Safe to call on every render. */
 async function loadCards(force = false) {
   const o = cardsOwner();
   const key = o ? o.addr.toLowerCase() : 'browse';
   if (Nf.key === key && !force) return;
-  Object.assign(Nf, { key, error: '', pick: 'all', shown: CARDS_PAGE, busy: o ? 'reading the wallet…' : 'reading the collection…' });
+  Object.assign(Nf, { key, error: '', pick: 'all', shown: CARDS_PAGE, busy: o ? 'Reading the wallet…' : 'Loading the newest Cards…' });
   if (Nf.groupsFor !== key) { Nf.groups = null; Nf.groupsFor = null; }
   nfChanged();
   try {
     if (o) { const g = await nfts.holdings(o.addr, NFT_COLLECTIONS.map((c) => c.address)); if (Nf.key !== key) return; Nf.groups = g; Nf.groupsFor = key; }
     else { Nf.info ??= await nfts.collectionInfo(FEATURED.address); const p = await nfts.latest(FEATURED.address, Nf.info); if (Nf.key !== key) return; Nf.browse = p; }
-  } catch (e) { if (Nf.key !== key) return; Nf.error = `The litVM explorer did not answer (${e.message}). Try again in a moment.`; }
+  } catch (e) { if (Nf.key !== key) return; Nf.error = `The litVM explorer didn’t answer (${e.message}). Try again in a moment.`; }
   Nf.busy = ''; nfChanged();
 }
 /** The tokens on screen: the picked collection's (or every collection's) for an owner, else the newest mints. */
@@ -793,19 +788,16 @@ function cardsPanel() {
   const o = cardsOwner();
   const total = Nf.groupsFor && Nf.groups ? Nf.groups.reduce((n, g) => n + g.amount, 0) : null;
   const body = Nf.error ? `<div class="empty">${esc(Nf.error)}</div>`
-    : !list.length ? `<div class="empty">${Nf.busy ? esc(Nf.busy) : o ? 'This wallet holds no NFTs on litVM yet.' : 'No tokens found.'}</div>`
+    : !list.length ? `<div class="empty">${Nf.busy ? esc(Nf.busy) : o ? 'This wallet holds no Cards yet.' : 'No Cards found.'}</div>`
     : `<div class="deck sm">${list.map(nftToken).join('')}</div>`;
-  const src = o ? `${total ?? '…'} NFT${total === 1 ? '' : 's'} on litVM · ${esc(o.src)}` : `${esc(FEATURED.name)} · newest mints · connect a wallet on Cards to see yours`;
-  return panel('Cards', `${body}<div class="source">${src} · <span class="tag sample">testnet</span></div>`, moreLink('#/cards', 'collection'), 's7');
+  const src = o ? `${total ?? '…'} on litVM · ${esc(o.src)}` : `${esc(FEATURED.name)} · newest mints`;
+  return panel(o ? 'Your Cards' : 'New Cards', `${body}<div class="source">${src} · <span class="tag sample">testnet</span></div>`, moreLink('#/cards', 'All Cards'), 'cards-p');
 }
 
 // ═══════════════════════════════════════════════ views ══
-function renderHome() {
-  view('home').innerHTML = nodePanel() + (account() ? profilePanel() + statsPanel() : welcomePanel()) + gamesPanel() + leaderboardPanel() + cardsPanel();
-}
 const coverArt = (g) => g.cover
   ? `<img class="bgimg" src="${esc(g.cover)}" alt="${esc(g.title)} title screen" />${g.logo ? `<img class="logo" src="${esc(g.logo)}" alt="" />` : ''}`
-  : `<div class="mark"><span class="chrome">${esc(g.title.split(' ').map((w) => w[0]).join(''))}</span></div>`;
+  : `<div class="mark"><img class="mark-brand" src="./brand/litvm-games-240.webp" alt="" /><span class="mark-title">${esc(g.title)}</span></div>`;   // no art yet: the house logo stands in
 // The Arcade tab's window: pick a title, play it in the page. Its <iframe> is
 // built once — render() runs on every node poll, and rewriting the frame's
 // HTML would reload the game — so only the parts around it re-render.
@@ -821,40 +813,65 @@ async function autoloadArcade() {
   await Promise.race([airBoot, new Promise((r) => setTimeout(r, 4000))]);
   if (route.name === 'games' && !current) { const g = arcadeGame(); if (g) play(g, null, 'window'); }
 }
+/** The game playing in the window, else the one picked or featured: Play's high scores follow it. */
+const shownGame = () => (inWindow() ? current : arcadeGame());
 function renderArcadeWindow() {
-  const g = arcadeGame(), list = playableGames(), live = inWindow();
+  const g = arcadeGame(), live = inWindow();
   const win = $('aw');
-  win.style.setProperty('--ga', (live ? current : g)?.accent ?? 'var(--cyan)');
+  win.style.setProperty('--ga', (live ? current : g)?.accent ?? 'var(--accent)');
   win.classList.toggle('live', !!live);
-  $('aw-bar').innerHTML = `<span class="aw-led"></span><span class="aw-title">${live ? esc(current.title) : g ? esc(g.title) : 'No title'}</span><span class="aw-status">${live ? `now playing · ${esc(current.badge ?? '')}` : g ? 'stopped' : 'no playable titles yet'}</span><span class="spacer"></span>
-    ${live ? '<button class="btn sm" data-aw-fs>⛶ fullscreen</button><button class="btn sm" data-aw-tab>↗ open in tab</button>' : g ? `<button class="btn sm primary" data-aw-start="${g.id}">▶ play</button>` : ''}`;
-  $('aw-sel').innerHTML = list.map((x) => `<button class="aw-pick ${x.id === g?.id ? 'on' : ''} ${live && x.id === current.id ? 'playing' : ''}" data-aw-pick="${x.id}" style="--ga:${x.accent}">${esc(x.title)}</button>`).join('');
+  setHtml($('aw-bar'), `<span class="aw-led"></span><span class="aw-title">${live ? esc(current.title) : g ? esc(g.title) : 'No games yet'}</span><span class="aw-status">${live ? esc(current.badge ?? '') : g ? 'Stopped' : ''}</span><span class="spacer"></span>
+    ${live ? `<a class="btn sm" href="#/game/${current.id}">About</a><button class="btn sm" data-aw-fs>Fullscreen</button><button class="btn sm" data-aw-tab>Open in tab</button>` : g ? `<button class="btn sm primary" data-aw-start="${g.id}">Play</button>` : ''}`);
 }
+/** Every title, once: pick one to play it in the window; titles that run elsewhere open their page. */
+function gameList() {
+  const live = inWindow() ? current : null, on = live ?? arcadeGame();
+  return GAMES.map((g) => {
+    const playable = g.playable && g.url;
+    const thumb = g.cover ? `<span class="gl-thumb" style="background-image:url('${esc(g.cover)}')"></span>` : '<span class="gl-thumb gl-brand"></span>';
+    const inner = `${thumb}<span class="gl-txt"><span class="gl-t">${esc(g.title)}</span><span class="gl-s">${esc([g.players, playable ? '' : 'Runs outside the arcade'].filter(Boolean).join(' · '))}</span></span>`;
+    return `<li class="gl-row${g.id === on?.id ? ' on' : ''}${live?.id === g.id ? ' playing' : ''}" style="--ga:${g.accent}">
+      ${playable ? `<button type="button" class="gl-main" data-aw-pick="${g.id}">${inner}</button>` : `<a class="gl-main" href="#/game/${g.id}">${inner}</a>`}
+      <span class="gl-side">${gameTag(g)}</span></li>`;
+  }).join('');
+}
+/** Top five on the shown game's ladder (its lead stat where it has no rating). */
+function highScores() {
+  const sg = shownGame();
+  // the game on screen; if its ladder is still empty, the main ladder (a board with names on it beats an empty box)
+  const g = sg?.rulesetId && ladderRows(sg.rulesetId).length ? sg : PRIMARY.rulesetId && ladderRows(PRIMARY.rulesetId).length ? PRIMARY : sg?.rulesetId ? sg : PRIMARY;
+  const rid = g.rulesetId, all = ladderRows(rid), rows = all.slice(0, 5), st = S.stats[rid] ?? {};
+  const place = (n) => ['1st', '2nd', '3rd'][n - 1] ?? `${n}th`;
+  const score = (r) => (r.rating ?? (all.byStat ? statValue(all.byStat, st[r.player] ?? {}) : '—'));
+  const body = !S.online ? nodeHint()
+    : !rows.length ? `<div class="empty">No ranked results on ${esc(g.title)} yet. Win a ranked match to open the board.</div>`
+    : `<ol class="hs">${rows.map((r) => { const me = r.player === player.id; return `<li class="hs-row p${r.rank}${me ? ' me' : ''}"><span class="hs-place">${place(r.rank)}</span><img src="${me ? player.avatar : identicon(r.player, 40)}" alt="" /><span class="hs-name">${me ? esc(player.name) : short(r.player, 12)}</span><span class="hs-score">${score(r)}</span></li>`; }).join('')}</ol>`;
+  return panel('High scores', `<div class="hs-sub">${esc(g.title)}${all.byStat ? ` · by ${esc(statLabel(all.byStat).toLowerCase())}` : ''}</div>${body}`, moreLink('#/leaderboards', 'All ranks'), 'hs-p');
+}
+/** Play: the landing. The window's <iframe> is built once (a node poll must not reload the game);
+ *  everything around it redraws through setHtml, which skips unchanged parts. */
 function renderGames() {
   const v = view('games');
-  if (!$('aw')) v.innerHTML = `<div class="page-h" id="games-h"></div>
-    ${arcadeBanner()}
-    <section class="aw" id="aw" aria-label="arcade window">
-      <div class="aw-bar" id="aw-bar"></div>
-      <div class="aw-screen" id="aw-screen"><iframe id="aw-frame" title="arcade window" allow="fullscreen *; gamepad *; autoplay *; pointer-lock *; xr-spatial-tracking *; clipboard-write *"></iframe></div>
-      <div class="aw-sel" id="aw-sel"></div>
-    </section>
-    <div class="section-h aw-lib"><h4>Library</h4></div>
-    <div class="cards" id="games-cards"></div>`;
-  const onMesh = GAMES.filter((g) => g.rulesetId).length;
-  $('games-h').innerHTML = `<h1 class="chrome">Arcade</h1><span class="dim">${GAMES.length} titles · ${onMesh} settled on the mesh</span>`;
+  if (!$('aw')) v.innerHTML = `<div id="play-guest"></div>
+    <div class="play-top">
+      <section class="aw" id="aw" aria-label="Game window">
+        <div class="aw-bar" id="aw-bar"></div>
+        <div class="aw-screen" id="aw-screen"><iframe id="aw-frame" title="Game" allow="fullscreen *; gamepad *; autoplay *; pointer-lock *; xr-spatial-tracking *; clipboard-write *"></iframe></div>
+      </section>
+      <section class="panel gl-panel" aria-label="Games"><div class="panel-h"><h3>Games</h3><span class="dim" id="gl-count"></span></div><ul class="gl" id="games-list"></ul></section>
+    </div>
+    <div class="play-mid" id="play-mid"><div id="play-progress"></div><div id="play-scores"></div><div id="play-cards"></div></div>
+    <div id="play-node"></div>`;
+  const signedIn = !!account();
+  setHtml($('play-guest'), signedIn ? '' : guestStrip());
   renderArcadeWindow();
-  $('games-cards').innerHTML = GAMES.map((g, i) => `
-    <article class="card" style="--ga:${g.accent}">
-      <a class="cover" href="#/game/${g.id}">${coverArt(g)}${gameTag(g)}<span class="no">0${i + 1}</span></a>
-      <div class="body">
-        <div class="ttl"><h2>${esc(g.title)}${g.trademark === false ? '' : '<sup>™</sup>'}</h2><a class="sel" href="#/game/${g.id}">Select ›</a></div>
-        <div class="tagline">${esc(g.tagline)}</div>
-        ${tagRow(g)}
-        <ul class="mini">${!g.rulesetId ? '<li class="dim">not on the mesh yet</li>' : S.online ? ((S.boards[g.rulesetId] ?? []).slice(0, 3).map((r) => `<li><span>${r.rank}. ${short(r.player, 12)}</span><span>${r.rating}</span></li>`).join('') || '<li class="dim">no settled matches yet</li>') : `<li class="dim">${S.checked ? 'node offline' : 'connecting…'}</li>`}</ul>
-        <div class="row">${g.playable ? `<button class="btn primary" data-aw-start="${g.id}">Play now</button>` : '<button class="btn" disabled>Off-cabinet</button>'}<a class="btn" href="#/game/${g.id}">Details</a></div>
-      </div>
-    </article>`).join('');
+  setHtml($('gl-count'), String(GAMES.length));
+  setHtml($('games-list'), gameList());
+  $('play-mid').classList.toggle('solo', !signedIn);
+  setHtml($('play-progress'), signedIn ? progressPanel() : '');
+  setHtml($('play-scores'), highScores());
+  setHtml($('play-cards'), cardsPanel());
+  setHtml($('play-node'), runNodeCard());
 }
 let viewing = null;
 function renderGame(g) {
@@ -863,26 +880,26 @@ function renderGame(g) {
   const me = g.rulesetId ? myBoardRow(g.rulesetId) : null;
   view('game').style.setProperty('--ga', g.accent);
   view('game').innerHTML = `
-    <div class="page-h"><a class="dim" href="#/games">‹ all games</a></div>
+    <div class="page-h"><a class="dim" href="#/play">‹ Play</a></div>
     <section class="hero ${g.cover ? 'has-cover' : ''}" style="${g.cover ? `--cover:url('${esc(g.cover)}')` : ''}">
-      <div><h1 class="chrome">${esc(g.title)}</h1><div class="tagline">${esc(g.tagline)}</div><div class="chips">${gameTag(g)}<span class="tag">${esc(g.players)}</span>${(g.tags ?? []).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}${statusTag(g)}</div></div>
-      <div class="hero-actions">${g.rulesetId && g.queue !== false ? `<button class="btn primary" data-queue="${g.id}" ${S.online && player.kp ? '' : 'disabled'}>Find match</button>` : ''}${g.playable ? `<button class="btn ${g.rulesetId && g.queue !== false ? '' : 'primary'}" data-play="${g.id}">Play now</button>` : `<button class="btn" disabled>${esc(g.offCabinet ?? 'Played off-cabinet')}</button>`}${g.url ? `<a class="btn" href="${esc(g.url)}" target="_blank" rel="noopener">↗ open in tab</a>` : ''}</div>
+      <div><h1 class="chrome">${esc(g.title)}</h1><div class="tagline">${esc(g.tagline)}</div><div class="chips">${gameTag(g)}${g.players ? `<span class="tag">${esc(g.players)}</span>` : ''}${(g.modes ?? []).map((m) => `<span class="tag">${esc(m.charAt(0).toUpperCase() + m.slice(1))}</span>`).join('')}</div></div>
+      <div class="hero-actions">${g.rulesetId && g.queue !== false ? `<button class="btn primary" data-queue="${g.id}" ${S.online && player.kp ? '' : 'disabled'}>Play ranked</button>` : ''}${g.playable ? `<button class="btn ${g.rulesetId && g.queue !== false ? '' : 'primary'}" data-play="${g.id}">Play</button>` : `<button class="btn" disabled>${esc(g.offCabinet ?? 'Plays outside the arcade')}</button>`}${g.url ? `<a class="btn" href="${esc(g.url)}" target="_blank" rel="noopener">Open in tab ↗</a>` : ''}</div>
     </section>
     ${g.rulesetId ? '<div id="mm"></div>' : ''}
     <div class="cols">
       <div class="col">
-        ${panel('About', `<p>${esc(g.description)}</p>`)}
+        ${panel('About this game', `<p>${esc(g.description)}</p>`)}
         <div style="height:16px"></div>
-        ${panel('Controls & modes', `<ul class="list">${g.controls.map((c) => `<li>${esc(c)}</li>`).join('')}</ul><div class="section-h"><h4>Modes</h4></div><div class="chips">${g.modes.map((m) => `<span class="chip" style="cursor:default">${esc(m)}</span>`).join('')}</div>`)}
+        ${panel('Controls & modes', `<ul class="list">${g.controls.map((c) => `<li>${esc(c)}</li>`).join('')}</ul><div class="section-h"><h4>Modes</h4></div><div class="chips">${(g.modes ?? []).map((m) => `<span class="chip" style="cursor:default">${esc(m)}</span>`).join('')}</div>`)}
         <div style="height:16px"></div>
-        ${panel('On the mesh', `<dl class="mesh"><div><dt>ruleset</dt><dd>${esc(g.rulesetId ?? '—')}</dd></div><div><dt>build</dt><dd title="${esc(g.buildHash ?? '')}">${g.buildHash ? short(g.buildHash, 20) : '—'}</dd></div><div><dt>settled by</dt><dd>${esc(settledBy(g))}</dd></div><div><dt>settled</dt><dd>${S.online && g.rulesetId ? `${(S.deltas[g.rulesetId] ?? []).length} matches` : '—'}</dd></div></dl>`)}
+        ${panel('How results are checked', `<dl class="mesh"><div><dt>ruleset</dt><dd>${esc(g.rulesetId ?? '—')}</dd></div><div><dt>build</dt><dd title="${esc(g.buildHash ?? '')}">${g.buildHash ? short(g.buildHash, 20) : '—'}</dd></div><div><dt>checked by</dt><dd>${esc(settledBy(g))}</dd></div><div><dt>settled</dt><dd>${S.online && g.rulesetId ? `${(S.deltas[g.rulesetId] ?? []).length} matches` : '—'}</dd></div></dl>`)}
       </div>
       <div class="col">
-        ${panel('Leaderboard', g.rulesetId ? boardTable(g.rulesetId, 10) : '<div class="empty">This title is not on the mesh yet — its ruleset lands with the node sync.</div>', g.rulesetId ? moreLink('#/leaderboards') : '')}
+        ${panel('Leaderboard', g.rulesetId ? boardTable(g.rulesetId, 10) : '<div class="empty">This game doesn’t keep a ladder here.</div>', g.rulesetId ? moreLink('#/leaderboards') : '')}
         <div style="height:16px"></div>
         ${panel('Your record', me || hist.length || progressLine(g.rulesetId) ? `${recordXp(g.rulesetId)}<div class="stats4" style="margin:0 0 12px"><div class="stat"><div class="k">Rank</div><div class="v">${me ? `#${me.rank}` : '—'}</div></div><div class="stat"><div class="k">Rating</div><div class="v">${me ? me.rating ?? '—' : 1200}</div></div><div class="stat"><div class="k">Matches</div><div class="v">${S.stats[g.rulesetId]?.[player.id]?.matches ?? 0}</div></div><div class="stat"><div class="k">Wins</div><div class="v">${S.stats[g.rulesetId]?.[player.id]?.wins ?? 0}</div></div></div>
           ${hasTitleStats(g.rulesetId, S.stats[g.rulesetId]?.[player.id]) ? `<div style="margin:0 0 12px">${statTiles(g.rulesetId, S.stats[g.rulesetId][player.id])}</div>` : ''}
-          <div class="tablewrap"><table><thead><tr><th>Result</th><th>Opponent</th><th class="num">Length</th><th class="num">Rating</th><th>When</th></tr></thead><tbody>${hist.map((h) => `<tr><td class="res ${h.res[0]}">${h.res.toUpperCase()}</td><td>${h.opp.map((o) => short(o, 10)).join(', ') || '—'}</td><td class="num">${Math.floor(h.ticks / 3600)}:${String(Math.floor((h.ticks / 60) % 60)).padStart(2, '0')}</td><td class="num">${h.rating}</td><td class="dim">${h.when ? new Date(h.when).toLocaleDateString() : '—'} ${proofTag(h.proof)} ${verifyTag(h)} <a class="link rcpt-link" href="#/match/${esc(h.matchId)}" title="the match's transactions on the Liteforge explorer">receipt ›</a></td></tr>`).join('') || '<tr><td colspan="5" class="dim">No matches yet.</td></tr>'}</tbody></table></div>` : `<div class="empty">${S.online ? 'No settled matches under your key yet. Play one — it shows up here once the mesh settles it.' : 'Start a node to load your record.'}</div>`)}
+          <div class="tablewrap"><table><thead><tr><th>Result</th><th>Opponent</th><th class="num">Length</th><th class="num">Rating</th><th>When</th></tr></thead><tbody>${hist.map((h) => `<tr><td class="res ${h.res[0]}">${h.res.charAt(0).toUpperCase() + h.res.slice(1)}</td><td>${h.opp.map((o) => short(o, 10)).join(', ') || '—'}</td><td class="num">${Math.floor(h.ticks / 3600)}:${String(Math.floor((h.ticks / 60) % 60)).padStart(2, '0')}</td><td class="num">${h.rating}</td><td class="dim">${h.when ? new Date(h.when).toLocaleDateString() : '—'} ${proofTag(h.proof)} ${verifyTag(h)} <a class="link rcpt-link" href="#/match/${esc(h.matchId)}" title="the match's transactions on the Liteforge explorer">receipt ›</a></td></tr>`).join('') || '<tr><td colspan="5" class="dim">No matches yet.</td></tr>'}</tbody></table></div>` : `<div class="empty">${S.online ? 'No matches yet. Play one and it shows here once it’s checked.' : 'Your record loads when a node is reachable.'}</div>`)}
       </div>
     </div>`;
   if (g.rulesetId) renderMatchmaking(g);
@@ -897,7 +914,7 @@ let mmAbort = null;
 function renderMatchmaking(g) {
   const el = $('mm'); if (!el) return;
   if (MM.game && MM.game.id !== g.id && MM.state !== 'idle') { el.innerHTML = ''; return; }
-  if (MM.state === 'idle') { const notice = player.kp && rankedShortfall(g); el.innerHTML = player.kp ? (notice ? panel('Find match', `<div class="empty">${esc(notice)}</div>`) : '') : panel('Find match', '<div class="empty">This page has no WebCrypto (plain http from a network address), so it holds no player key and cannot queue. Open it as http://localhost:&lt;port&gt;/ on the node&#39;s machine, or over https.</div>'); return; }
+  if (MM.state === 'idle') { const notice = player.kp && rankedShortfall(g); el.innerHTML = player.kp ? (notice ? panel('Ranked', notice) : '') : panel('Ranked', '<div class="empty">Ranked needs a secure page. Open the arcade over https, or at http://localhost on the node’s PC.</div>'); return; }
   const m = MM.match, c = MM.check;
   const body = MM.state === 'queued' ? `<div class="empty">${esc(MM.text)}</div><div class="hero-actions"><button class="btn" data-mm-stop>Stop</button></div>`
     : `<dl class="mesh">
@@ -912,7 +929,7 @@ function renderMatchmaking(g) {
       </dl>
       <div class="hero-actions">${c.ok ? (MM.host ? `<button class="btn primary" data-mm-launch>Launch on this host</button>${MM.host.wsAddr ? '' : MM.relay ? `<span class="dim">host ${short(m.host ?? '', 12)} advertises no relay: launching on ${esc(MM.relay)}</span>` : `<span class="dim">host ${short(m.host ?? '', 12)} advertises no relay (wsAddr) and no bonded peer does: the title brings its own transport</span>`}` : `<span class="dim">host ${short(m.host ?? '', 12)} is not in the snapshot — placed, not launchable from here</span>`) : '<span class="dim">not launching against a host the rule did not produce</span>'}<button class="btn" data-mm-reset>Clear</button></div>
       <div class="source">paired after ${(MM.waitedMs / 1000).toFixed(1)} s · snapshot root ${short(m.snapshotRoot ?? '', 12)}${c.sameSnapshot === false ? ' · eligible set moved since the draw' : ''}</div>`;
-  el.innerHTML = panel('Find match', body, '', 'mm');
+  el.innerHTML = panel('Ranked match', body, '', 'mm');
 }
 /** A ranked match goes on chain only when the draw seats a host plus three witnesses under three other operators
  *  (protocol/placement.js PANEL; node/matchbook.js skips the commit otherwise). Say so before the queue, not after:
@@ -923,7 +940,8 @@ function rankedShortfall(g) {
   const c = rankedCapacity(S.peers, g.rulesetId, { protocol: S.health?.protocol ?? null });
   if (c.ok) return null;
   const why = !c.hosts ? 'no host with this title is online' : `${c.operators} ${c.operators === 1 ? 'is' : 'are'} online with this title, and a host finds ${c.seats} witness${c.seats === 1 ? '' : 'es'} under other wallets`;
-  return `Ranked plays casual-only right now: going on chain needs a host and three witnesses under four different staking wallets${c.by === 'label' ? ' (this node names operators by label only: update it to count wallets)' : ''}; ${why}. You can still play; the result stays off the official ladder.`;
+  return `<div class="empty">Not enough nodes online for ranked. This match won’t count toward your rank.</div>
+    <details class="why"><summary>Why?</summary><p>A ranked result goes on chain only when a host and three witnesses, under four different staking wallets, are online for this game${c.by === 'label' ? ' (this node names operators by label only: update it to count wallets)' : ''}. Right now ${esc(why)}.</p></details>`;
 }
 /** Matchmaking is a function of everyone's clock (2 s buckets). A node whose
  *  clock disagrees with its bonded peers computes buckets nobody else has
@@ -981,17 +999,18 @@ function renderLeaderboards() {
   const st = S.stats[lbTab] ?? {};
   const top = ladderRows(lbTab).slice(0, 3);
   const streakOf = (pid) => { const h = history(lbTab, pid); const last = h.at(-1)?.res; if (!last) return '—'; let n = 0; for (let i = h.length - 1; i >= 0 && h[i].res === last; i--) n++; return `${last === 'win' ? 'W' : last === 'loss' ? 'L' : 'D'}${n}`; };
-  const podium = top.length ? `<div class="podium">${top.map((r) => { const s2 = st[r.player] ?? {}; const me = r.player === player.id; const color = r.rank === 1 ? '#f2c46d' : r.rank === 3 ? '#f0946a' : '#8ce8ff'; return `
+  const podium = top.length ? `<div class="podium">${top.map((r) => { const s2 = st[r.player] ?? {}; const me = r.player === player.id; const color = r.rank === 1 ? '#f0c46c' : r.rank === 3 ? '#e0a37a' : '#e4e2dc'; return `
     <div class="rankcard r${r.rank}">
       <div class="head">${rankBadge(r.rank, color)}<span class="badge-tier">${tierOf(levelOf((s2.wins ?? 0) * 60 + ((s2.matches ?? 0) - (s2.wins ?? 0)) * 20).level)}</span></div>
       <div class="name"><img src="${me ? player.avatar : identicon(r.player, 56)}" alt="" />${me ? esc(player.name) : short(r.player, 10)}</div>
       <div class="sub">${esc(g?.title ?? lbTab)}</div>
       <div class="row3"><div><div class="v">${r.rating?.toLocaleString() ?? '—'}</div><div class="k">Rating</div></div><div><div class="v">${pct(s2.wins ?? 0, s2.matches ?? 0)}%</div><div class="k">Win rate</div></div><div><div class="v">${streakOf(r.player)}</div><div class="k">Streak</div></div></div>
       ${hasTitleStats(lbTab, s2) ? `<div class="row3 st">${statNames(lbTab, 3).map((k) => `<div><div class="v">${statValue(k, s2)}</div><div class="k">${esc(statLabel(k))}</div></div>`).join('')}</div>` : ''}
-      <div class="rfoot">ed25519:${esc(r.player)}</div>
+      <div class="rfoot" title="ed25519:${esc(r.player)}">Player ${esc(r.player.slice(0, 16))}…</div>
     </div>`; }).join('')}</div>` : '';
-  view('leaderboards').innerHTML = `<div class="page-h"><h1 class="chrome">Ranks</h1><span class="dim">derived by the mesh from settled matches — reproducible by any node</span><div class="right"><input class="search" id="lb-q" placeholder="find player id…" value="${esc(lbQuery)}" /></div></div>
+  view('leaderboards').innerHTML = `<div class="page-h"><h1 class="chrome">Ranks</h1><span class="dim">Ranked results, checked by the node network.</span><div class="right"><input class="search" id="lb-q" placeholder="Find a player" aria-label="Find a player" value="${esc(lbQuery)}" /></div></div>
     ${lbQuery ? '' : podium}
+    ${account() && !lbQuery ? `<div class="lb-mine">${statsPanel()}</div>` : ''}
     ${panel(g?.title ?? 'Leaderboard', `${lbTabs()}<div style="margin-top:8px">${boardTable(lbTab, 100, lbQuery, 4)}</div>`)}`;
   const q = $('lb-q'); q.addEventListener('input', () => { lbQuery = q.value.trim(); const pos = q.selectionStart; renderLeaderboards(); const q2 = $('lb-q'); q2.focus(); q2.setSelectionRange(pos, pos); });
 }
@@ -999,8 +1018,8 @@ function renderLeaderboards() {
 // typed; only #nft-body redraws, and only when the NFT state changed (Nf.ver).
 function renderCards() {
   if (!$('nft-owner')) {
-    view('cards').innerHTML = `<div class="page-h"><h1 class="chrome">Cards</h1><span class="dim">NFTs on litVM LiteForge (testnet), read from the chain</span>
-        <div class="right nft-ownerbar"><input class="search" id="nft-owner" placeholder="0x… any wallet address" spellcheck="false" autocomplete="off" /><button class="btn sm" id="nft-go">View</button><button class="btn sm" id="nft-mine">My wallet</button></div></div>
+    view('cards').innerHTML = `<div class="page-h"><h1 class="chrome">Cards</h1><span class="dim">Characters and items you hold on litVM (testnet).</span>
+        <div class="right nft-ownerbar"><input class="search" id="nft-owner"  placeholder="Paste a wallet address (0x…)" aria-label="Wallet address" spellcheck="false" autocomplete="off" /><button class="btn sm" id="nft-go">Show</button><button class="btn sm primary" id="nft-mine">My wallet</button></div></div>
       <div id="nft-body"></div>`;
     const inp = $('nft-owner');
     inp.value = Nf.typed ?? '';
@@ -1048,14 +1067,14 @@ function drawCards() {
   const all = cardsList(), list = all.slice(0, Nf.shown);
   describeShown(list);
   const short = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
-  const who = o ? `<div class="nft-who">Showing <a class="mono" href="${esc(nfts.explorerAddress(o.addr))}" target="_blank" rel="noopener" title="${esc(o.addr)}">${short(o.addr)}</a> <span class="tag">${esc(o.src)}</span>${o.src === 'address' || o.src === 'link' ? ' <button class="link" data-nft-clear>clear</button>' : ''}</div>`
-    : `<div class="nft-who">No wallet yet: these are the newest <b>${esc(FEATURED.name)}</b> mints. Press <b>My wallet</b> or paste any address to see what it holds.</div>`;
+  const who = o ? `<div class="nft-who">Showing Cards in <a class="mono" href="${esc(nfts.explorerAddress(o.addr))}" target="_blank" rel="noopener" title="${esc(o.addr)}">${short(o.addr)}</a> <span class="tag">${esc(o.src)}</span>${o.src === 'address' || o.src === 'link' ? ' <button class="link" data-nft-clear>Clear</button>' : ''}</div>`
+    : `<div class="nft-who">These are the newest <b>${esc(FEATURED.name)}</b>. Press <b>My wallet</b> or paste an address to see what a wallet holds.</div>`;
   let sum = '', chips = '';
   if (Nf.groupsFor && Nf.groups) {
     const total = Nf.groups.reduce((n, g) => n + g.amount, 0);
     const feat = Nf.groups.find((g) => g.contract.toLowerCase() === FEATURED.address.toLowerCase());
     const lag = Nf.groups.filter((g) => g.onChain != null && g.onChain > g.amount);
-    sum = `<div class="stats4 deck-sum"><div class="stat"><div class="k">NFTs</div><div class="v">${total}</div></div><div class="stat"><div class="k">Collections</div><div class="v">${Nf.groups.filter((g) => g.amount).length}</div></div><div class="stat"><div class="k">${esc(FEATURED.name)}</div><div class="v">${feat?.onChain ?? feat?.amount ?? 0}<small> on chain</small></div></div><div class="stat"><div class="k">Network</div><div class="v nft-v">LiteForge<small> testnet</small></div></div></div>`
+    sum = `<div class="stats4 deck-sum"><div class="stat"><div class="k">Cards</div><div class="v">${total}</div></div><div class="stat"><div class="k">Collections</div><div class="v">${Nf.groups.filter((g) => g.amount).length}</div></div><div class="stat"><div class="k">${esc(FEATURED.name)}</div><div class="v">${feat?.onChain ?? feat?.amount ?? 0}<small> on chain</small></div></div><div class="stat"><div class="k">Network</div><div class="v nft-v">LiteForge<small> testnet</small></div></div></div>`
       + (lag.length ? `<div class="dim nft-note">The explorer has not indexed ${lag.slice(0, 3).map((g) => `${g.onChain - g.amount} of ${esc(g.name ?? 'a collection')}`).join(', ')}${lag.length > 3 ? ` and ${lag.length - 3} more collection${lag.length === 4 ? '' : 's'}` : ''} yet: the chain counts them, and they show here once indexed.</div>` : '');
     // featured first, then the biggest (holdings' order); past CHIPS, a "+N more" chip opens the rest
     const CHIPS = 8, held = Nf.groups.filter((g) => g.amount);
@@ -1066,14 +1085,14 @@ function drawCards() {
   } else if (Nf.key === 'browse' && Nf.info) {
     sum = `<div class="stats4 deck-sum"><div class="stat"><div class="k">Collection</div><div class="v nft-v">${esc(Nf.info.name ?? FEATURED.name)}</div></div><div class="stat"><div class="k">Supply</div><div class="v">${Nf.info.supply ?? '—'}</div></div><div class="stat"><div class="k">Holders</div><div class="v">${Nf.info.holders}</div></div><div class="stat"><div class="k">Standard</div><div class="v nft-v">${esc(Nf.info.type)}</div></div></div>`;
   }
-  const grid = Nf.error && !all.length ? `<div class="empty">${esc(Nf.error)} <button class="link" data-nft-retry>retry</button></div>`
-    : !all.length ? `<div class="empty">${Nf.busy ? esc(Nf.busy) : o ? 'This wallet holds no NFTs on litVM yet.' : 'No tokens found.'}</div>`
+  const grid = Nf.error && !all.length ? `<div class="empty">${esc(Nf.error)} <button class="link" data-nft-retry>Try again</button></div>`
+    : !all.length ? `<div class="empty">${Nf.busy ? esc(Nf.busy) : o ? 'This wallet holds no Cards yet.' : 'No Cards found.'}</div>`
     : `<div class="deck">${list.map(nftToken).join('')}</div>`;
   const more = all.length > list.length ? `<button class="btn sm" data-nft-more>Show ${Math.min(CARDS_PAGE, all.length - list.length)} more</button>`
     : Nf.key === 'browse' && Nf.browse?.next ? `<button class="btn sm" data-nft-older ${Nf.busy ? 'disabled' : ''}>${Nf.busy ? esc(Nf.busy) : 'Older mints'}</button>` : '';
   const about = FEATURED.about ? ` <a class="link" href="${esc(FEATURED.about)}" target="_blank" rel="noopener">${esc(FEATURED.name)} on Tessaract</a>.` : '';
   body.innerHTML = `${who}${Nf.error && all.length ? `<div class="dim nft-note">${esc(Nf.error)}</div>` : ''}${sum}${chips}${grid}${more ? `<div class="nft-more">${more}</div>` : ''}
-    <div class="source">Listed by the <a class="link" href="${esc(CHAIN.explorer)}" target="_blank" rel="noopener">litVM explorer</a>, counted (balanceOf) and described (tokenURI) by the chain itself; art from IPFS. Testnet tokens, no value. Click a card to open it on the explorer.${about}</div>`;
+    <div class="source">Read from the <a class="link" href="${esc(CHAIN.explorer)}" target="_blank" rel="noopener">litVM explorer</a> and the chain; art from IPFS. Testnet Cards have no value. Click a Card to open it on the explorer.${about}</div>`;
 }
 const isLoopbackNode = () => /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(nodeUrl());
 /** POST /update on the node (loopback only), then wait for it to come back on the new version. */
@@ -1234,14 +1253,34 @@ const seedsTable = () => !seeds.configured() ? '<div class="empty">NodeDirectory
   : '<div class="empty">No seed has announced, or the chain is unreachable. <button class="link" id="seeds-refresh">Read again</button></div>';
 
 /** The operator's cockpit, from the node's signed /fleet; the older /health rows when a node predates it. */
+let opsOpen = load('cabinet.ops') === '1';
+/** #/node's top: is it up, how well connected, is it bonded, which version, and what to do next. */
+function nodeSummary() {
+  const h = S.health, local = isLoopbackNode(), u24 = uptimePct(S.uptime, 24 * 6);
+  let host = nodeUrl(); try { host = new URL(host).host; } catch { /* shown as typed */ }
+  const [cls, title, sub] = !S.checked && !S.online ? ['', 'Connecting…', `Reaching ${esc(host)}`]
+    : S.online ? [local ? 'on' : 'remote', local ? 'Running on this PC' : 'Online · seed node', esc(host)]
+    : ['off', local ? 'No node on this PC' : 'Can’t reach the node', `Nothing answered at ${esc(host)}`];
+  const tile = (k, v) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`;
+  const facts = S.online ? `<div class="ns-facts">${tile('Uptime · 24 h', u24.pct == null ? '—' : `${Math.round(u24.pct)}<small>%</small>`)}${tile('Peers', h.peers)}${tile('Bond', h.bonded ? 'Bonded' : h.bonded === false ? 'None' : '—')}${tile('Version', esc(h.version ?? '?'))}</div>` : '';
+  const actions = [
+    h?.update?.available ? (local ? `<button class="btn primary sm" id="update-btn2">Update to ${esc(h.update.latest)}</button>` : `<span class="dim">${esc(h.update.latest)} is available: update from the node’s PC.</span>`) : '',
+    S.online && local ? '' : `<a class="btn${S.online ? '' : ' primary'} sm" href="#/download">Download Control Plane</a>`,
+    '<button class="btn sm" id="node-edit2">Change node address</button>',
+  ].filter(Boolean).join('');
+  const note = S.online && !local ? '<p class="ns-note">Casual games work through this seed. Run your own node to host matches and play ranked.</p>'
+    : !S.online && S.checked ? '<p class="ns-note">Start the Control Plane from your Windows tray, or install it. A seed node keeps casual games working meanwhile.</p>' : '';
+  return `<section class="panel ns-card"><div class="panel-b"><div class="ns-top"><div class="ns-state"><span class="ns-dot ${cls}"></span><div><div class="ns-t">${title}</div><div class="ns-s mono">${sub}</div></div></div><div class="ns-actions">${actions}</div></div>${facts}${note}</div></section>`;
+}
 function renderNode() {
   const h = S.health, f = S.fleet;
   const verified = f ? `<span class="tag live" title="digest ${esc(f.digest.slice(0, 12))}… · signed by ${esc(f.nodeId.slice(0, 12))}… at ${esc(f.at)}">signed by the node · ${ago(Date.now() - S.fleetAt)} ago</span>` : S.fleetError ? `<span class="tag court" title="${esc(S.fleetError)}">unverified</span>` : '';
-  const head = `<div class="page-h"><h1 class="chrome">Nodes</h1><span class="dim">Your node verifies and witnesses matches for the mesh.</span><div class="right">${verified}</div></div>`;
+  const head = `<div class="page-h"><h1 class="chrome">Node</h1><span class="dim">The node this arcade talks to.</span></div>${nodeSummary()}`;
+  const ops = (inner) => `<details class="ops" id="ops"${opsOpen ? ' open' : ''}><summary><span>Operator tools</span><small>Uptime, wallet &amp; gas, network, activity. The Control Plane shows the same.</small>${verified}</summary>${inner}</details>`;
   if (!h) {
-    view('node').innerHTML = `${head}<div class="home">${nodePanel({ compact: false })}
-      ${panel('Run a node', `${S.checked ? `<div class="empty">No node at <span class="mono">${esc(nodeUrl())}</span>. <button class="link" id="node-edit2">Use another node</button></div>` : ''}${runANode()}`, '', 's12')}
-      ${panel('Seeds on chain', seedsTable(), '', 's12')}</div>`;
+    view('node').innerHTML = `${head}${ops(`<div class="home">${nodePanel({ compact: false })}
+      ${panel('Run a node', runANode(), '', 's12')}
+      ${panel('Seeds on chain', seedsTable(), '', 's12')}</div>`)}`;
     bindNode();
     return;
   }
@@ -1347,12 +1386,14 @@ function renderNode() {
   const alert = { overview: open > 0, wallet: !!purse?.low };
   const count = { network: (f ? f.peers : S.peers).length };
   const nav = `<div class="subnav" role="tablist">${Object.entries(NODE_TABS).map(([k, label]) => `<button role="tab" aria-selected="${nodeTab === k}" class="${nodeTab === k ? 'on' : ''}" data-node-tab="${k}">${label}${count[k] != null ? `<small>${count[k]}</small>` : ''}${alert[k] ? '<i class="alert" title="needs attention"></i>' : ''}</button>`).join('')}</div>`;
-  view('node').innerHTML = `${head}<div class="home">${nodePanel({ compact: false })}</div>${nav}<div class="home">${tabs[nodeTab].join('')}</div>`;
+  view('node').innerHTML = `${head}${ops(`<div class="home">${nodePanel({ compact: false })}</div>${nav}<div class="home">${tabs[nodeTab].join('')}</div>`)}`;
   bindNode();
 }
 function bindNode() {
   $('node-edit2')?.addEventListener('click', editNode);
+  $('ops')?.addEventListener('toggle', (e) => { opsOpen = e.target.open; store('cabinet.ops', opsOpen ? '1' : undefined); });
   $('update-btn')?.addEventListener('click', updateNode);
+  $('update-btn2')?.addEventListener('click', updateNode);
   for (const w of ['connect', 'faucet', 'bond', 'delegate', 'hotkey', 'transfer']) $(`op-${w}`)?.addEventListener('click', () => opRun(w));
   $('pub-signin')?.addEventListener('click', () => signInWithAir().then(render));
   for (const b of view('node').querySelectorAll('[data-pub]')) b.addEventListener('click', () => pubRun(b.dataset.pub, b.dataset.rid ?? null));
@@ -1499,15 +1540,15 @@ function parseRoute() {
   const mr = h.match(/^#\/match\/([\w:.-]{1,128})/);
   if (mr) return { name: 'match', matchId: mr[1] };
   const name = (h.match(/^#\/(\w+)/)?.[1]) ?? 'games';
+  if (name === 'home' || name === 'games' || name === 'play') return { name: 'games', canonical: name !== 'play' };   // Home and Arcade merged into Play
   if (name === 'characters' || name === 'inventory') return { name: 'cards', legacy: true };   // the old pages, merged into Cards
   if (name === 'ro3') return { name, ro3: ro3.ro3Params(h) };   // the RO3 on LITNODE launcher's sign-in (cabinet/ro3.js)
-  return ['home', 'games', 'leaderboards', 'cards', 'node', 'build', 'download'].includes(name) ? { name } : { name: 'games' };
+  return ['leaderboards', 'cards', 'node', 'build', 'download'].includes(name) ? { name } : { name: 'games' };
 }
 function render() {
   renderWorking();
   if (player) renderChrome();
   switch (route.name) {
-    case 'home': renderHome(); break;
     case 'games': renderGames(); break;
     case 'game': renderGame(route.game); break;
     case 'leaderboards': renderLeaderboards(); break;
@@ -1522,10 +1563,10 @@ function render() {
 function navigate() {
   route = parseRoute();
   if (route.legacy) window.history.replaceState(null, '', '#/cards');   // `history` here is the match-history fold
+  if (route.canonical) window.history.replaceState(null, '', '#/play');
   if (route.name !== 'games' && inWindow()) exit();
   for (const s of document.querySelectorAll('.view')) s.hidden = s.dataset.view !== route.name;
   for (const a of document.querySelectorAll('#nav a')) a.classList.toggle('active', a.dataset.view === route.name || (route.name === 'game' && a.dataset.view === 'games'));
-  $('dl-btn')?.classList.toggle('active', route.name === 'download');
   if (route.name !== 'game') viewing = null;
   render();
   if (route.name === 'games' && !current) autoloadArcade();
@@ -1536,11 +1577,11 @@ window.addEventListener('hashchange', navigate);
 
 // One delegated click handler for everything rendered from templates.
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-aw-start],[data-aw-pick],[data-aw-fs],[data-aw-tab],[data-play],[data-queue],[data-mm-stop],[data-mm-reset],[data-mm-launch],[data-lb],[data-node-tab],[data-login],#name-btn,#avatar-btn,#wallet-btn,#air-btn,#air-link,#air-out,#dash-lock-btn');
+  const t = e.target.closest('[data-aw-start],[data-aw-pick],[data-aw-fs],[data-aw-tab],[data-play],[data-queue],[data-mm-stop],[data-mm-reset],[data-mm-launch],[data-lb],[data-node-tab],[data-login],#name-btn,#avatar-btn,#wallet-btn,#air-btn,#air-link,#air-out');
   if (!t) return;
   if (t.id === 'wallet-btn') { signInWithWallet(); return; }
   if (t.dataset.awStart) { e.preventDefault(); const g = GAMES.find((x) => x.id === t.dataset.awStart); if (g) { pickArcade(g.id); play(g, null, 'window'); $('aw')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }
-  else if (t.dataset.awPick) { const g = GAMES.find((x) => x.id === t.dataset.awPick); if (g && !(inWindow() && current.id === g.id)) { pickArcade(g.id); play(g, null, 'window'); } }
+  else if (t.dataset.awPick) { const g = GAMES.find((x) => x.id === t.dataset.awPick); if (g && !(inWindow() && current.id === g.id)) { pickArcade(g.id); play(g, null, 'window'); } if (matchMedia('(max-width: 1100px)').matches) $('aw')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   else if ('awFs' in t.dataset) $('aw-screen')?.requestFullscreen?.().catch(() => {});
   else if ('awTab' in t.dataset) openInTab();
   else if (t.dataset.play) { e.preventDefault(); const g = GAMES.find((x) => x.id === t.dataset.play); if (g) play(g); }
@@ -1554,7 +1595,7 @@ document.addEventListener('click', (e) => {
   else if (t.dataset.nodeTab) { nodeTab = t.dataset.nodeTab; store('cabinet.nodeTab', nodeTab); render(); }
   else if (t.id === 'name-btn') setName();
   else if (t.id === 'air-btn' || t.id === 'air-link') signInWithAir();
-  else if (t.id === 'dash-lock-btn' || 'login' in t.dataset) openLogin();
+  else if ('login' in t.dataset) openLogin();
   else if (t.id === 'air-out') signOutAir();
   else if (t.id === 'avatar-btn') $('avatar-file').click();
 });
@@ -1746,7 +1787,6 @@ window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && current &&
 const editNode = async () => { const v = await ask({ title: 'node', label: 'litnode URL', value: nodeUrl(), placeholder: 'https://…', hint: 'the node this cabinet talks to · blank = the directory picks one' }); if (v != null) { store('cabinet.nodeUrl', v.trim().replace(/\/$/, '') || undefined); pollNode(); } };
 $('node-edit').addEventListener('click', editNode);
 
-paintBackdrop($('bg'));
 player = await loadPlayer();
 renderChrome();
 if (air.configured() && air.remembered()) airBoot = air.rehydrate().then(() => { Ai.me = air.current(); render(); pushAir(); }).catch(() => {});

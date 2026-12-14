@@ -90,11 +90,11 @@ test('cabinet contract: fields by name, cabinet served at /, vendored protocol i
   assert.equal(typeof describeEvent({ t: 1, type: 'gas-low', balance: '0.001', matchesLeft: 3 }), 'string');
 
   // the node is a frontend host: the cabinet at /, its files at the root, the protocol modules it imports
-  const page = await get('/'); assert.match(page.headers.get('content-type'), /text\/html/); assert.match(await page.text(), /LIT GAMES/);
+  const page = await get('/'); assert.match(page.headers.get('content-type'), /text\/html/); assert.match(await page.text(), /LITVM Games/);
   for (const f of ['/app.js', '/client.js', '/wallet.js', '/seeds.js', '/protocol/directory.js', '/protocol/abi.js', '/config.js', '/style.css', '/sw.js', '/manifest.webmanifest', '/protocol/keys.js', '/protocol/derive.js', '/protocol/profile.js', '/cabinet/protocol/keys.js'])
     assert.equal((await fetch(`${node.addr}${f}`)).status, 200, f);
   // every script the page loads must PARSE: a stray quote in app.js shipped in 0.11.1 and blanked the cabinet on every node
-  for (const f of ['/app.js', '/client.js', '/wallet.js', '/seeds.js', '/nodeops.js', '/config.js', '/sdk-client.js', '/avatar.js', '/bg.js', '/uptime.js', '/chain.js', '/receipt.js', '/nfts.js']) {
+  for (const f of ['/app.js', '/client.js', '/wallet.js', '/seeds.js', '/nodeops.js', '/config.js', '/sdk-client.js', '/avatar.js', '/download.js', '/uptime.js', '/chain.js', '/receipt.js', '/nfts.js']) {
     const src = await (await fetch(`${node.addr}${f}`)).text();
     const tmpFile = join(tmpdir(), `cabinet-parse-${process.pid}-${f.slice(1)}.mjs`);
     writeFileSync(tmpFile, src);

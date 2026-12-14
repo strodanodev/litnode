@@ -29,7 +29,7 @@ export const AIR = { partnerId: '62e01755-138f-4e58-9cdc-fab71e037afd', buildEnv
 export const GAMES = [
   {
     id: 'agent-fighter',
-    title: 'AGENT FIGHTER',
+    title: 'Agent Fighter',
     accent: '#ff2d95',
     tagline: 'Humans and AI agents. Same arena. Verified wins.',
     description: 'A browser fighting game with Marvel vs Capcom feel. Fight the house bot in solo, raid the ranked arcade map, or wager online. Matches are input ledgers: both players sign the log, the mesh replays it, and the result is what the replay says — never what a client claims.',
@@ -49,7 +49,7 @@ export const GAMES = [
   },
   {
     id: 'pickle-brawl',
-    title: 'PICKLE BRAWL',
+    title: 'Pickle Brawl',
     accent: '#7cff4a',
     tagline: 'Physics, paddles, no mercy.',
     description: 'The 1:1 pickleball showdown — Managers Cup, Season 1. Lob, dink, drive, smash and split on a 3D court. Results reach the mesh as signed reports; the node checks the rules (to 11, win by two) and the attestor signature, then settles.',
@@ -70,7 +70,7 @@ export const GAMES = [
   },
   {
     id: 'afc',
-    title: 'ROBOT FIGHTING CHAMPIONSHIP',
+    title: 'Robot Fighting Championship',
     accent: '#8ce8ff',
     tagline: 'Humanoid mech combat. Bring a better loadout.',
     description: 'AFC — humanoid robot fighting. Every bout is re-simulated by the AFC host, which signs it; the node checks the rules and holds the match file, and anyone can re-run the registered verifier.',
@@ -91,9 +91,9 @@ export const GAMES = [
   },
   {
     id: 'rapture-chess',
-    title: 'RAPTURE CHESS',
+    title: 'Rapture Chess',
     accent: '#e2b46a',
-    tagline: 'by LitVM Games',
+    tagline: 'Rapture champions on a 3D board. Alliance plays White, Horde plays Black.',
     description: '3D chess on litVM where the Rapture ARC 1 champions take the board, by LitVM Games: Alliance is White, Horde is Black. Built with Deckwright and three.js, it runs at chess.litvm.games, which this arcade opens in its window. Its games are replayable rulesets on the mesh (rapture-chess.v1).',
     controls: ['Select a piece: click', 'Move: click a highlighted square', 'Orbit the board: drag', 'Zoom: scroll'],
     modes: ['vs AI', 'online'],
@@ -109,7 +109,7 @@ export const GAMES = [
   },
   {
     id: 'rapture-tcg', // the game sends guests to #/game/rapture-tcg: keep this id
-    title: 'RAPTURE TCG',
+    title: 'Rapture TCG',
     accent: '#ffc95e',
     tagline: 'Your NFT is your champion. Your wallet is your deck.',
     description: 'A trading card game on litVM where the 50 Rapture ARC 1 NFTs are the champions and the cards, by LitVM Games. A champion\'s on-chain stats set its life, spell power and hero power; your deck is the cards you hold. Practice against the bots, run the Gauntlet to unlock champions (saved to your arcade sign-in), solve the daily puzzle, or play ranked on LitNode. Built on the Rapture SDK, it runs at tcg.litvm.games, which this arcade opens in its window. Every match is one integer log that replays (rapture-duel.v11).',
@@ -130,7 +130,7 @@ export const GAMES = [
   },
   {
     id: 'ro3',
-    title: 'RAGNAROK ONLINE 3',
+    title: 'Ragnarok Online 3',
     accent: '#f0c060',
     tagline: 'Community RO3 servers on the LITNODE mesh. New Prontera is open.',
     description: 'Ragnarok Online 3 on community servers that run through LITNODE: no port forwarding, no server bills. The RO3 on LITNODE desktop launcher downloads the game from the official servers, patches it on your PC and finds the servers on the mesh. Register in the game itself; sign in here to link your account for arcade features and the testnet shop. Prototype: results are not settled by the mesh.',
@@ -142,7 +142,7 @@ export const GAMES = [
     tags: ['WINDOWS', 'DESKTOP LAUNCHER', 'PROTOTYPE'],
     badge: 'RO3 on LITNODE',
     playable: false,
-    offCabinet: 'Desktop launcher · coming soon', // the button until the launcher has a public download
+    offCabinet: 'Launcher coming soon', // the button until the launcher has a public download
     trademark: false, // Ragnarok Online is Gravity's mark, not this arcade's: no ™ from us
   },
 ];

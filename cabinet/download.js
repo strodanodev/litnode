@@ -25,19 +25,19 @@ const GAS_FAUCET = 'https://faucet.testnet.liteforge.zeeve.net';
 const DL_ICON = '<svg class="dl-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v8.2m0 0L4.8 6.5M8 9.7l3.2-3.2M2.5 11.5v2.5h11v-2.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="square"/></svg>';
 export const downloadIcon = DL_ICON;
 
-/** The Arcade page's strip: one line of why, and the DOWNLOAD NOW button (to #/download, which explains
- *  the SmartScreen warning and the checksum before anyone runs the installer). */
-export function arcadeBanner() {
+/** Play's foot: the one place a player is asked to run a node. Download goes to #/download first, which
+ *  explains the SmartScreen warning and the checksum before anyone runs the installer. */
+export function runNodeCard() {
   const c = CONTROL_PLANE;
-  return `<section class="dl-banner" aria-label="Download the LITNODE Control Plane">
+  return `<section class="dl-banner run-node" aria-label="Run a node">
+    <span class="rn-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="6.5" rx="1.6"/><rect x="3.5" y="13.5" width="17" height="6.5" rx="1.6"/><path d="M7 7.25h.01M7 16.75h.01M11 7.25h6M11 16.75h6"/></svg></span>
     <div class="dl-banner-txt">
-      <span class="dl-eyebrow">LITNODE Control Plane · ${c.platform}</span>
-      <h2>Run a node. Host the matches you play.</h2>
-      <p>One installer, no terminal: your node runs in the tray, verifies matches for the mesh and counts toward ranked play.</p>
+      <h2>Run a node</h2>
+      <p>Host matches, play ranked and help verify results. The Control Plane runs it from your Windows tray.</p>
     </div>
     <div class="dl-banner-cta">
-      <a class="dl-cta" href="#/download">${DL_ICON}<span>DOWNLOAD NOW</span></a>
-      <span class="dl-meta">v${c.version} · ${c.sizeMB} MB · free</span>
+      <a class="dl-cta" href="#/download">${DL_ICON}<span>Download Control Plane</span></a>
+      <span class="dl-meta">${c.platform} · v${c.version} · ${c.sizeMB} MB</span>
     </div>
   </section>`;
 }
@@ -51,7 +51,7 @@ export function downloadPage({ panel, esc }) {
         <h2>LITNODE Control Plane <span class="dl-ver">v${esc(c.version)}</span></h2>
         <p>The Windows app for running a litnode: it installs the node with its own runtime, keeps it running in the system tray, and gives you the live mesh, a console and one-click restart and update. No terminal, no Node.js install.</p>
         <div class="dl-row">
-          <a class="dl-cta big" href="${esc(c.url)}" download>${DL_ICON}<span>DOWNLOAD NOW</span></a>
+          <a class="dl-cta big" href="${esc(c.url)}" download>${DL_ICON}<span>Download</span></a>
           <span class="dl-meta">${esc(c.file)}<br>${c.sizeMB} MB · from ${esc(c.host)} (<a class="link" href="${esc(c.release)}" target="_blank" rel="noopener">release page</a>) · bundles litnode ${esc(c.litnode)}, updates itself</span>
         </div>
         <div class="dl-sha"><span class="dim">SHA-256</span> <code>${esc(c.sha256)}</code> <button class="link" data-copy-now="${esc(c.sha256)}">copy</button></div>

@@ -5,9 +5,9 @@ wireframe behind dark glass panels, chrome wordmark, peach primary, mono
 uppercase labels, chamfered cards with tick-mark edges. Plain HTML/CSS/JS —
 no build step, no dependencies.
 
-**Brand art:** drop the site's painted-sky artwork in as `cabinet/bg.jpg` and
-it replaces the procedural sky (the wireframe still draws over it). Until
-then `bg.js` paints a stand-in sky + clouds + mesh.
+**Look:** the Control Plane's charcoal theme with one accent (`--accent` in
+`style.css`), chrome as trim only, Chakra Petch for titles. The background is
+static CSS; there is no backdrop script.
 
     node cabinet/serve.mjs          →  http://127.0.0.1:5180/
 
@@ -155,7 +155,6 @@ settle through it. Display name and photo are local.
     avatar.js       identicon from the player key; photo upload resize
     uptime.js       uptime sampling/history + ring, strip, heatmap SVG/HTML
     chain.js        read-only litVM: NodeStake.standingOf, TestLITVM.balanceOf
-    bg.js           backdrop painter (procedural sky + wireframe, or bg.jpg)
     index.html, style.css
     client.js       the isomorphic client: player key, signed queue entries,
                     /match polling, verifyPlacement — also drives demo/client.test.mjs

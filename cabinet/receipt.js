@@ -151,7 +151,7 @@ export function renderReceipt(r, { explorer, me = null, names = {}, contracts = 
     </dl>`;
 
   return `
-    <div class="page-h"><a class="dim" href="#/games">‹ arcade</a><h1 class="chrome" style="margin-left:12px">Match receipt</h1><span class="tag ${cls}" title="${esc(title)}">${esc(label)}</span>
+    <div class="page-h"><a class="dim" href="#/play">‹ Play</a><h1 class="chrome" style="margin-left:12px">Match receipt</h1><span class="tag ${cls}" title="${esc(title)}">${esc(label)}</span>
       <div class="right">${link ? `<button class="btn sm" data-copy-now="${esc(link)}">Copy link</button>` : ''}</div></div>
     <div class="grid2">
       <section class="panel"><div class="panel-h"><h3>Result</h3></div><div class="panel-b">${result}</div></section>

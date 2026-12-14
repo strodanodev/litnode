@@ -3,32 +3,45 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>litnode arcade</title>
-  <meta name="theme-color" content="#000000" />
+  <title>LITVM Games · Arcade</title>
+  <meta name="description" content="Play ranked games on litVM. Every match is checked by the node network." />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="LITVM Games" />
+  <meta property="og:title" content="LITVM Games · Arcade" />
+  <meta property="og:description" content="Play ranked games on litVM. Every match is checked by the node network." />
+  <meta property="og:url" content="https://arcade.litvm.games/" />
+  <meta property="og:image" content="https://arcade.litvm.games/brand/og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="LITVM Games logo" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://arcade.litvm.games/brand/og.png" />
+  <meta name="theme-color" content="#1a1a19" />
   <link rel="manifest" href="./manifest.webmanifest" />
-  <link rel="icon" href="./icons/icon-192.png" type="image/png" />
-  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="icon" href="./icons/favicon-32.png" sizes="32x32" type="image/png" />
+  <link rel="icon" href="./icons/favicon-64.png" sizes="64x64" type="image/png" />
+  <link rel="icon" href="./icons/icon-192.png" sizes="192x192" type="image/png" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <link rel="preload" href="./brand/litvm-games-240.webp" as="image" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
-  <canvas id="bg" class="bg" aria-hidden="true"></canvas><div class="crt-lines" aria-hidden="true"></div><div class="bg-shade" aria-hidden="true"></div>
   <header class="topbar">
-    <a class="logo" href="#/"><span class="chrome">LIT GAMES</span><span class="logo-sub">Arcade</span></a>
+    <a class="logo" href="#/" aria-label="LITVM Games arcade, home"><img class="brand" src="./brand/litvm-games-240.webp" alt="LITVM Games" width="87" height="40" /><span class="logo-sub">Arcade</span></a>
     <nav class="nav" id="nav">
-      <a href="#/home" data-view="home">Home</a>
-      <a href="#/games" data-view="games">Arcade</a>
-      <a href="#/leaderboards" data-view="leaderboards">Ranks</a>
-      <a href="#/cards" data-view="cards">Cards</a>
-      <a href="#/node" data-view="node">Nodes</a>
-      <a href="#/build" data-view="build">Build</a>
+      <a href="#/play" data-view="games"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="11" rx="4.5"/><path d="M7.5 10.5v4M5.5 12.5h4M15.5 11.5h.01M18 13.5h.01"/></svg><span>Play</span></a>
+      <a href="#/leaderboards" data-view="leaderboards"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20.5h8M12 16.5v4M7 4.5h10v4a5 5 0 0 1-10 0z"/><path d="M7 6.5H4.5a3 3 0 0 0 3 3.5M17 6.5h2.5a3 3 0 0 1-3 3.5"/></svg><span>Ranks</span></a>
+      <a href="#/cards" data-view="cards"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="3.5" width="12" height="16" rx="2"/><path d="M4.5 7v11.5a2 2 0 0 0 2 2h9"/></svg><span>Cards</span></a>
     </nav>
     <div class="spacer"></div>
-    <a href="#/download" id="dl-btn" class="dl-btn" title="Download the LITNODE Control Plane for Windows"><svg class="dl-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v8.2m0 0L4.8 6.5M8 9.7l3.2-3.2M2.5 11.5v2.5h11v-2.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="square"/></svg><span>DOWNLOAD</span></a>
-    <a href="#/node" id="node-pill" class="node-pill off" title="litnode status"><span class="dot"></span><span id="node-text">NODE OFFLINE</span></a>
-    <button type="button" class="login-btn" id="login-btn" hidden>LOGIN</button>
+    <div class="nodec" id="nodec">
+      <button type="button" id="node-pill" class="node-pill off" aria-haspopup="menu" aria-expanded="false" title="Node status"><span class="dot"></span><span id="node-text">Connecting…</span><svg class="me-caret" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+      <div class="node-menu" id="node-menu" role="menu" hidden></div>
+    </div>
+    <button type="button" class="login-btn" id="login-btn" hidden>Sign in</button>
     <div class="me" id="me" hidden>
       <button type="button" class="me-chip" id="me-chip" aria-haspopup="menu" aria-expanded="false"><img id="me-avatar" alt="" /><span class="me-name" id="me-name"></span><span class="me-level" id="me-level">LV 1</span><svg class="me-caret" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
       <div class="me-menu" id="me-menu" role="menu" hidden></div>
@@ -36,8 +49,6 @@
   </header>
 
   <main class="content">
-    <div id="dash-lock" class="dash-lock" hidden></div>
-    <section data-view="home" class="view home" hidden></section>
     <section data-view="games" class="view"></section>
     <section data-view="game" class="view" hidden></section>
     <section data-view="leaderboards" class="view" hidden></section>
@@ -50,8 +61,16 @@
   </main>
 
   <footer class="foot">
-    <span>LIT GAMES · litnode</span> · node <span id="node-url"></span> · <button id="node-edit" class="link">change</button>
-    <span id="install-hint" hidden>· installable as an app</span>
+    <div class="foot-in">
+      <div class="foot-brand"><img src="./brand/litvm-games-240.webp" alt="LITVM Games" width="70" height="32" loading="lazy" /><p>Games hosted and checked by a network of player-run nodes on litVM.</p></div>
+      <nav class="foot-links" aria-label="More">
+        <a href="#/build">Put your game on the arcade</a>
+        <a href="#/node">Network status</a>
+        <a href="#/download">Download Control Plane</a>
+        <a href="https://github.com/strodanodev/litnode/blob/master/docs/OPERATORS.md" target="_blank" rel="noopener">Operator guide</a>
+      </nav>
+    </div>
+    <div class="foot-meta"><span>© 2026 LITVM Games</span><span>Node: <span id="node-url" class="mono"></span> · <button id="node-edit" class="link">Change</button></span><span id="install-hint" hidden>Installable as an app</span></div>
   </footer>
 
   <!-- fullscreen play overlay -->
@@ -60,8 +79,8 @@
       <span id="play-title" class="play-title">—</span>
       <span id="play-status" class="dim"></span>
       <span class="spacer"></span>
-      <button id="play-tab" class="btn">↗ open in tab</button>
-      <button id="play-exit" class="btn exit">✕ exit</button>
+      <button id="play-tab" class="btn">Open in tab ↗</button>
+      <button id="play-exit" class="btn exit">Exit</button>
     </div>
     <iframe id="game" title="game" allow="fullscreen *; gamepad *; autoplay *; pointer-lock *; xr-spatial-tracking *; clipboard-write *"></iframe>
   </div>
