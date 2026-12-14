@@ -1751,6 +1751,13 @@ export async function createNode({
           if (unsigned && remote && !unsignedLedgerOk(who)) { emit('refused', { what: 'ledger', reason: 'unsigned submissions rate-limited' }); return json(res, 429, { error: 'too many unsigned submissions from this address; sign the ledger or wait a minute' }); }
           if (!unsigned && remote && !claimedLedgerOk(who)) { emit('refused', { what: 'ledger', reason: 'submissions rate-limited' }); return json(res, 429, { error: 'too many submissions from this address; wait a minute' }); }
           if (remote && remoteIntakes >= MAX_REMOTE_INTAKES) { emit('refused', { what: 'ledger', reason: 'intake busy' }); return json(res, 503, { error: 'this node is settling as many submissions as it takes at once; retry in a few seconds' }); }
+          // The heads this node's placed seats signed (node/gauntlet.js) ride the stored ledger; settlement checks them
+          // against the committed log. A run this node holds is the only source: a submitter's own `heads` are dropped.
+          if (sub && typeof sub === 'object' && sub.kind === 'attested') {
+            delete sub.heads;
+            const hs = gauntlet?.headsFor(String(sub.matchId ?? ''));
+            if (hs) sub.heads = hs;
+          }
           let d;
           if (remote) remoteIntakes++;
           try { d = await settlement.intake(sub, { remote }); } finally { if (remote) remoteIntakes--; }
@@ -1855,6 +1862,20 @@ export async function createNode({
       // (node/publisher-services.js "gauntletCallers"). This machine only - the node's port is public
       // through its tunnel - and only for the bundle's own titles. The answer carries the run's
       // per-match ticket secret, which is why neither check is optional.
+      // Signed log heads (protocol/loghead.js, node/gauntlet.js): GET the latest head of a placed match this node
+      // runs; POST one as its server (authenticated by the run's secret, in the body: the server is on this machine,
+      // but the tunnel delivers strangers from loopback too); POST /seat a seat's signature, from its arcade shell.
+      const hm = /^\/heads\/([0-9a-f]{64})(\/seat)?$/.exec(url.pathname);
+      if (hm) {
+        if (!gauntlet) return json(res, 404, { error: 'this node runs no gauntlets' });
+        if (req.method === 'GET' && !hm[2]) { const h0 = gauntlet.headOf(hm[1]); return h0 ? json(res, 200, h0) : json(res, 404, { error: 'no head for this match here' }); }
+        if (req.method === 'POST') {
+          let body; try { body = await readBody(req); } catch (e) { return json(res, 400, { error: e.message }); }
+          const [code, out] = hm[2] ? await gauntlet.seatHead(hm[1], body) : gauntlet.postHead(hm[1], body?.secret, body);
+          return json(res, code, out);
+        }
+        return json(res, 405, { error: 'GET or POST' });
+      }
       if ((url.pathname === '/gauntlet/start' || url.pathname === '/gauntlet/stop') && req.method === 'POST') {
         if (!isLoopback(req)) return json(res, 403, { error: 'gauntlets are started from this machine only' });
         const grant = publisherServices?.gauntletGrant(String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, ''));

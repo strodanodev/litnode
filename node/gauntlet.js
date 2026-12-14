@@ -35,7 +35,7 @@
  *  Nothing here runs title code in the node process; the child is the
  *  publisher's own server, isolated exactly as far as a process is. */
 import { spawn } from 'node:child_process';
-import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, request as httpRequest } from 'node:http';
 import { connect, createServer as createTcpServer } from 'node:net';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync } from 'node:fs';
@@ -44,6 +44,7 @@ import { roomCodeFor } from '../protocol/pairing.js';
 import { newNonce, verifySeat, NONCE_RE } from '../protocol/challenge.js';
 import { seedFor } from '../protocol/placement.js';
 import { h } from '../protocol/canonical.js';
+import { LOGHEAD_SCHEME, cleanHead, verifyHead } from '../protocol/loghead.js';
 import { policyOf, secretNames } from './secrets.js';
 
 export const OPERATOR_SECRETS = ['OPERATOR_KEY', 'DEPLOYER_KEY', 'PUBLISHER_KEY', 'ADMIN_KEY'];
@@ -396,6 +397,58 @@ export function createGauntlets({ configs = {}, port = null, host = '0.0.0.0', u
 
   const status = () => ({ port: actualPort, upstream, titles: Object.keys(configs), bundles: Object.fromEntries(Object.entries(configs).filter(([, c]) => c.bundle).map(([rid, c]) => [rid, c.bundle])), services: services?.status() ?? [], active: [...active.values()].map((r) => ({ matchId: r.matchId, rulesetId: r.rulesetId, room: r.room, state: r.state, mode: r.mode, seats: r.seats.length, direct: !!r.direct, port: r.port, pid: r.pid, since: new Date(r.startedAt).toISOString(), lastError: r.lastError, exitCode: r.exitCode, log: r.log?.path ?? null })), logs: logs?.dir ?? null });
 
+  /** Signed log heads (protocol/loghead.js): the match server posts its running head here, the arcade shell of each
+   *  placed seat fetches the latest and posts the player's signature, and settlement takes what the seats signed.
+   *  Placed runs only: a direct run's seats are the publisher's account ids, not keys a shell signs with. */
+  const HEADS_KEPT = 256;
+  /** The server's head, authenticated by the run's own secret (the server's environment holds it; nobody else does). */
+  const postHead = (matchId, secret, body) => {
+    const run = active.get(matchId);
+    if (!run) return [404, { error: 'no gauntlet for this match on this node' }];
+    if (run.direct) return [409, { error: 'a direct run takes no heads: its seats sign nothing here' }];
+    const given = Buffer.from(String(secret ?? ''));
+    const want = Buffer.from(run.secret);
+    if (given.length !== want.length || !timingSafeEqual(given, want)) return [403, { error: 'not this match\'s server' }];
+    let head;
+    try { head = cleanHead(body); } catch (e) { return [400, { error: e.message }]; }
+    run.heads ??= new Map();
+    const last = run.lastHead;
+    if (last && head.n < last.n) return [409, { error: `head ${head.n} is behind the last one (${last.n})` }];
+    if (last && head.n === last.n && head.head !== last.head) return [409, { error: `a different head for record ${head.n}` }];
+    run.heads.set(head.n, head.head);
+    while (run.heads.size > HEADS_KEPT) run.heads.delete(run.heads.keys().next().value);
+    run.lastHead = head;
+    return [200, { ok: true, n: head.n }];
+  };
+  /** What a shell signs: the latest head, and how far each seat has signed. */
+  const headOf = (matchId) => {
+    const run = active.get(matchId);
+    if (!run || run.direct || !run.lastHead) return null;
+    const signed = Object.fromEntries(Object.entries(run.seatHeads ?? {}).map(([seat, s]) => [seat, s.n]));
+    return { matchId, ...run.lastHead, signed };
+  };
+  /** A seat's signature over a head this run's server posted. Kept when it reaches further than the seat's last. */
+  const seatHead = async (matchId, body) => {
+    const run = active.get(matchId);
+    if (!run || run.direct) return [404, { error: 'no placed gauntlet for this match on this node' }];
+    const seat = body?.seat;
+    if (!run.tickets[seat]) return [403, { error: 'not a placed seat of this match' }];
+    let head;
+    try { head = cleanHead(body); } catch (e) { return [400, { error: e.message }]; }
+    if (run.heads?.get(head.n) !== head.head) return [409, { error: `record ${head.n} has no such head here (or it is too old: sign the latest)` }];
+    if (!/^[0-9a-f]{128}$/.test(body.sig ?? '') || !(await verifyHead({ matchId, seat, ...head }, body.sig).catch(() => false))) return [403, { error: 'the head signature does not verify for this seat' }];
+    run.seatHeads ??= {};
+    const had = run.seatHeads[seat];
+    if (!had || head.n > had.n) run.seatHeads[seat] = { n: head.n, head: head.head, sig: body.sig };
+    return [200, { ok: true, n: run.seatHeads[seat].n }];
+  };
+  /** The heads to settle with: { scheme, seats } (protocol/loghead.js cleanHeads), or null when no seat signed. */
+  const headsFor = (matchId) => {
+    const run = active.get(matchId);
+    const seats = run?.seatHeads ?? {};
+    return Object.keys(seats).length ? { scheme: LOGHEAD_SCHEME, seats: structuredClone(seats) } : null;
+  };
+
   /** Hooks the node calls. A placement is ours when it names this node as host. */
   const onPlaced = (d) => { if (configs[d.rulesetId] && (!nodeId || d.host === nodeId)) start({ matchId: d.matchId, rulesetId: d.rulesetId, participants: d.participants, mode: d.mode ?? null, beacon: d.beacon ?? null, buildHash: d.buildHash ?? null }).catch(() => {}); };
   // The settlement answer is still on its way back to the court when this
@@ -404,5 +457,5 @@ export function createGauntlets({ configs = {}, port = null, host = '0.0.0.0', u
   const onSettled = (matchId) => { const run = active.get(matchId); if (!run || run.ending) return; run.ending = true; const grace = configs[run.rulesetId]?.settledGraceMs ?? 3000; setTimeout(() => stop(matchId, 'settled'), grace).unref?.(); };
   const stopAll = async () => { for (const id of [...active.keys()]) stop(id, 'node stopping'); for (const s of sockets) { try { s.destroy(); } catch {} } sockets.clear(); if (server) { server.closeAllConnections?.(); await new Promise((r) => server.close(r)); server = null; } };
 
-  return { listen, start, startDirect, stop, onPlaced, onSettled, status, stopAll, publicWs, get port() { return actualPort; }, active, rooms };
+  return { listen, start, startDirect, stop, onPlaced, onSettled, status, stopAll, publicWs, postHead, headOf, seatHead, headsFor, get port() { return actualPort; }, active, rooms };
 }

@@ -5,10 +5,15 @@
  *  and posts it to the node — the whole loop, without a game engine.
  *
  *  env: PORT · COURT_TICKET_SECRET · COURT_PUBLIC_URL · LITNODE_SEATS (JSON)
- *       LITNODE_URL · COURT_IDENTITY (path) · GAUNTLET_MATCH_ID · API_URL (echoed) */
+ *       LITNODE_URL · COURT_IDENTITY (path) · GAUNTLET_MATCH_ID · API_URL (echoed)
+ *  FAKE_COURT_HEADS=1: records every relayed message as a log record, posts its running head to the node
+ *  (POST /heads/<matchId>, protocol/loghead.js) and commits the gzipped log with the report.
+ *  FAKE_COURT_FORGE=1 with it: rewrites the first record before committing, as a dishonest server would. */
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { createHash, createHmac } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
+import { createHeadChain, LOGHEAD_SCHEME } from '../../protocol/loghead.js';
 import { sign } from '../../protocol/keys.js';
 
 const port = Number(process.env.PORT);
@@ -35,6 +40,14 @@ const unframe = (buf) => { const len0 = buf[1] & 127; let off = 2, len = len0; i
 
 const server = createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ court: true, matchId, seats: seats.length, publicUrl: process.env.COURT_PUBLIC_URL, apiUrl: process.env.API_URL ?? null })); });
 const clients = new Set();
+const HEADS = process.env.FAKE_COURT_HEADS === '1';
+const records = [], chain = createHeadChain(matchId);
+const record = async (line) => {
+  records.push(line);
+  const { n, head } = chain.push(line);
+  const r = await fetch(`${process.env.LITNODE_URL}/heads/${matchId}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ secret, scheme: LOGHEAD_SCHEME, n, head }) });
+  return r.status;
+};
 server.on('upgrade', (req, socket) => {
   const key = req.headers['sec-websocket-key'];
   const accept = createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
@@ -60,12 +73,20 @@ server.on('upgrade', (req, socket) => {
         const report = { matchId, mode: seated.mode, scoreA, scoreB, winnerTeam: scoreA > scoreB ? 0 : scoreB > scoreA ? 1 : null, courtUrl: process.env.COURT_PUBLIC_URL, ticks: 100, claims: seats.map((s) => ({ sub: s.sub, team: s.team, slot: s.slot })) };
         const id = (c) => (/^[0-9a-f]{64}$/.test(c.sub) ? c.sub : `pb:${c.sub}`);
         const teams = [report.claims.filter((c) => c.team === 0).map(id), report.claims.filter((c) => c.team === 1).map(id)];
+        let logB64;
+        if (HEADS) {
+          const body = process.env.FAKE_COURT_FORGE === '1' ? [`${records[0]}x`, ...records.slice(1)] : records;
+          const bytes = gzipSync(Buffer.from([JSON.stringify({ format: 'fake-court@1', score: [scoreA, scoreB] }), ...body].join('\n')));
+          report.commitments = { logFormat: 'fake-court@1', inputsHash: createHash('sha256').update(bytes).digest('hex'), finalHash: null, verifierHash: null };
+          logB64 = bytes.toString('base64');
+        }
         const sig = await sign('attest', { matchId, rulesetId: 'pickle-brawl.v1', report }, identity.privateKey);
-        const r = await fetch(`${process.env.LITNODE_URL}/ledger`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'attested', matchId, rulesetId: 'pickle-brawl.v1', mode: process.env.GAUNTLET_PLACED_MODE ?? 'casual', participants: [...teams[0], ...teams[1]], teams, report, attestor: { id: identity.publicKey, sig } }) });
+        const r = await fetch(`${process.env.LITNODE_URL}/ledger`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'attested', matchId, rulesetId: 'pickle-brawl.v1', mode: process.env.GAUNTLET_PLACED_MODE ?? 'casual', participants: [...teams[0], ...teams[1]], teams, report, attestor: { id: identity.publicKey, sig }, ...(logB64 ? { log: logB64 } : {}) }) });
         const j = await r.json();
         for (const c of clients) c.write(frame(`settled:${r.status}:${j.attestation ?? j.error}`));
         continue;
       }
+      if (HEADS) { const status = await record(`0 m ${text}`); for (const c of clients) c.write(frame(`head:${status}:${chain.n}`)); continue; }
       for (const c of clients) c.write(frame(`echo:${text}`));
     }
   });

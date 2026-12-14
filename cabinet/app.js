@@ -14,6 +14,7 @@ import { roomCodeFor } from './protocol/pairing.js';
 import { chainHead, ledgerBody, signLedger } from './protocol/log.js';
 import { signSeat, signKeyProof, NONCE_RE, AUD_RE } from './protocol/challenge.js';
 import { sign as signTagged } from './protocol/keys.js';
+import { signHead } from './protocol/loghead.js';
 const RUN_TAG = 'run'; // sdk/court RUN_TAG: a player's signature over a single-player run
 import { applyDelta, sortDeltas } from './protocol/derive.js';
 import { levelOf as levelFromXp } from './protocol/progression.js';
@@ -1767,9 +1768,41 @@ async function play(g, match = null, where = 'overlay') {
   const src = await air.ssoUrl(u.href);
   if (frame !== target || current !== g) return;   // stopped or switched while the SSO token was fetched
   frame.src = src;
+  if (match) startHeads(match);
   if (frame === overlayFrame) $('play').hidden = false; else renderArcadeWindow();
 }
+/** Signed log heads (protocol/loghead.js): while a placed match runs, the host publishes its match server's running
+ *  log hash at GET /heads/<matchId>; this shell signs the latest with the player's key (tag `head`, never `ledger`)
+ *  and posts it back, so the server is pinned to that log while the match is still being played. The title takes no
+ *  part. Nothing is signed for a match this shell did not launch, nor for another host than the placement's. */
+const HEADS_EVERY_MS = 5000, HEADS_FOR_MS = 3 * 3600_000;
+let headsTimer = null;
+function stopHeads() { if (headsTimer) clearInterval(headsTimer); headsTimer = null; }
+function startHeads(match) {
+  stopHeads();
+  if (!match?.hostAddr || !player?.kp || !match.participants?.includes(player.id)) return;
+  const base = String(match.hostAddr).replace(/\/+$/, ''), started = Date.now();
+  let busy = false;
+  const tick = async () => {
+    if (currentMatch?.matchId !== match.matchId || Date.now() - started > HEADS_FOR_MS) return stopHeads();
+    if (busy) return;
+    busy = true;
+    try {
+      const r = await fetch(`${base}/heads/${match.matchId}`, { signal: AbortSignal.timeout(4000) });
+      if (!r.ok) return;
+      const h = await r.json();
+      if (h.matchId !== match.matchId || !Number.isSafeInteger(h.n) || !/^[0-9a-f]{64}$/.test(h.head ?? '')) return;
+      if ((h.signed?.[player.id] ?? 0) >= h.n) return;
+      const fields = { matchId: match.matchId, seat: player.id, scheme: h.scheme, n: h.n, head: h.head };
+      const sig = await signHead(fields, player.kp.privateKey);
+      await fetch(`${base}/heads/${match.matchId}/seat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...fields, sig }), signal: AbortSignal.timeout(4000) });
+    } catch { /* the next tick tries again */ } finally { busy = false; }
+  };
+  headsTimer = setInterval(tick, HEADS_EVERY_MS);
+  tick();
+}
 function exit() {
+  stopHeads();
   const wasWindow = frame !== overlayFrame;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   current = null; currentMatch = null; titleOrigin = null; frame.src = 'about:blank'; frame = overlayFrame; $('play').hidden = true;

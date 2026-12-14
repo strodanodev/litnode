@@ -3,6 +3,26 @@
 All notable changes to litnode and the LIT GAMES cabinet. Format loosely
 follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased] — signed log heads
+
+### Signed log heads for gauntlet matches (architecture §8 / Amendment 1 C2; standard §8.1)
+
+Protocol 4, unchanged; nothing to register. A node without this ignores heads; a court without them settles as
+before.
+
+- **A match server pins its log while the match is played** (`protocol/loghead.js`, scheme `gzip-lines@1`): a
+  running hash over the committed log's records (its lines after the header). The server posts it to
+  `POST /heads/<matchId>` on its node with the run's secret; heads only move forward.
+- **The arcade signs it for the player** (`cabinet/app.js` `startHeads`): every 5 s, for the placed match it
+  launched, the shell reads `GET /heads/<matchId>` from the placement's host and signs the latest head with the
+  player key, tag `head` (never `ledger`), posting it to `POST /heads/<matchId>/seat`. The title takes no part.
+- **Settlement checks the log against them** (`node/settle.js` `checkAttested`): the node puts what its seats signed
+  in the stored ledger as `heads`, a submitter's own are dropped, and the host refuses the result when the log is
+  missing, a signature is not the seat's, or the log does not reach or match a signed head. Witnesses check the
+  signatures, and the log when they hold it. Heads don't raise the proof level yet; `verified` is 0.13.0.
+- Tests: `demo/loghead.test.mjs`, `demo/gauntlet-heads.test.mjs` (a fake court that records, posts heads and, in
+  one case, rewrites a signed record: refused).
+
 ## [0.12.7] — 2026-12-13 — audit P0: player-key proof for AIR binds, /air/bond origin check; peer stakes in one read
 
 ### Faster peer stake reads — audit of 25 Nov 2026 (§4.2, P2)

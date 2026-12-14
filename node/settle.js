@@ -52,6 +52,7 @@ import { join } from 'node:path';
 import { canonical, h } from '../protocol/canonical.js';
 import { sign, verify } from '../protocol/keys.js';
 import { chainHead, verifyLedger } from '../protocol/log.js';
+import { checkHeads } from '../protocol/loghead.js';
 import { hydrationManifest, agent as makeAgent } from '../protocol/erc6699.js';
 import { mayPlay } from '../protocol/registry.js';
 import { derive } from '../protocol/derive.js';
@@ -60,6 +61,7 @@ import { buildTree, leafOf, proofFor, proposeCalldata, hourOf, freezeAt, anchorR
 import { resultHash as commit, cosignBody, verification, isOfficial, proofOf } from '../protocol/result.js';
 import { cleanStats, schemaOf, localSeason } from '../protocol/stats.js';
 import { createHash } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
 import { PROTOCOL_VERSION } from '../protocol/version.js';
 import { matchIdBytes32 } from '../protocol/matchbook.js';
 import { matchIdFor } from '../protocol/pairing.js';
@@ -279,7 +281,7 @@ export function createSettlement({
 
   /** Attested titles: validate the signed outcome report in the sandbox;
    *  the signer must be an authorized court. Never replays. */
-  const checkAttested = async (sub, binding, { logBytes = null } = {}) => {
+  const checkAttested = async (sub, binding, { logBytes = null, host = false } = {}) => {
     const rs = buildFor(sub);
     if (rs.manifest.kind !== 'attested') throw new Error(`${sub.rulesetId} is not an attested title`);
     const a = sub.attestor;
@@ -300,6 +302,15 @@ export function createSettlement({
     if (logBytes) {
       if (!commitments?.inputsHash) throw new Error('a log needs report.commitments.inputsHash');
       holdLog(logBytes, commitments.inputsHash);
+    }
+    // Signed log heads (protocol/loghead.js): every seat's signature, and every head a prefix of the committed log.
+    // The host always holds the log here (a run's heads come with its server's log); a witness checks the log when
+    // it holds it, the signatures always. A mismatch refuses the result: the server's log is not what the seats saw.
+    if (sub.heads != null) {
+      const held = logBytes ?? readLog(commitments?.inputsHash);
+      if (host && held == null) throw new Error('signed heads need the committed log');
+      const r = await checkHeads({ matchId: sub.matchId, heads: sub.heads, participants: sub.participants, log: held, gunzip: gunzipSync });
+      if (!r.ok) throw new Error(`signed heads: ${r.reason}`);
     }
     const proof = proofOf({ kind: 'attested', attestation: 'attested', commitments, logHeld: hasLog(commitments?.inputsHash),
       verifierActive: commitments?.inputsHash && commitments?.verifierHash ? !!(await verifierActive(sub.rulesetId, commitments.verifierHash)) : false });
@@ -344,7 +355,7 @@ export function createSettlement({
     if (sub.kind === 'attested') {
       if (sub.log != null && !sub.report?.commitments?.inputsHash) throw new Error('a log needs report.commitments.inputsHash');
       const logBytes = sub.log != null ? decodeLog(sub.log) : null;
-      const c = await checkAttested({ ...sub, mode }, binding, { logBytes });
+      const c = await checkAttested({ ...sub, mode }, binding, { logBytes, host: true });
       const body = {
         protocol: PROTOCOL_VERSION, matchId: sub.matchId, rulesetId: sub.rulesetId, buildHash: c.rs.buildHash, kind: 'attested', mode, placed: binding.placed, descriptorHash: binding.descriptorHash,
         participants: sub.participants, teams: sub.teams, seed: null, ticks: sub.report.ticks ?? null, head: null, signatures: {},

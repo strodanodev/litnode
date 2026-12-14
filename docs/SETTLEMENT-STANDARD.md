@@ -210,6 +210,45 @@ every node reaches identically (`protocol/derive.js`,
   reports held logs and free disk; `/health.settlement.logs` reports count
   and bytes.
 
+### 8.1 Signed log heads (architecture §8 / Amendment 1 C2; litnode 0.12.8)
+
+A match a node runs as a gauntlet (its server on the node, seats placed
+under arcade player keys) can pin its log while it is played. Code:
+`protocol/loghead.js`; routes in `node/litnode.js`; storage in
+`node/gauntlet.js`; the check in `node/settle.js checkAttested`.
+
+- **Scheme `gzip-lines@1`.** The committed log is UTF-8 text, gzipped or
+  not. Its records are its lines after line 0 (the header, written last,
+  is in no head). `head(0) = h('loghead', 'genesis', matchId)`,
+  `head(i) = h('loghead', head(i-1), line_i)`.
+- **The server** posts `{ secret, scheme, n, head }` to
+  `POST /heads/<matchId>` on its node, at least every 30 s and once more
+  with the final record before it settles. `secret` is the run's
+  `${secret}` (its ticket secret). Heads only move forward; the node keeps
+  the last 256.
+- **The seat's shell** reads `GET /heads/<matchId>` →
+  `{ matchId, scheme, n, head, signed: { <seat>: n } }` and signs
+  `sign('head', { matchId, seat, scheme, n, head })` with the player key,
+  posted to `POST /heads/<matchId>/seat` with `sig`. The node takes only
+  a head its server posted, from a placed seat, with a signature that
+  verifies. The arcade does this every 5 s for the match it launched; the
+  title takes no part.
+- **Settlement.** The node puts what its seats signed in the stored ledger
+  as `heads: { scheme, seats: { <key>: { n, head, sig } } }`; a submitter's
+  own `heads` are dropped. The host refuses the result when a signature is
+  not the seat's, when the log is missing, or when the log's records do
+  not reach or do not match any signed head. A witness checks the
+  signatures always and the log when it holds it.
+- **What it proves.** The server is pinned, during the match and in front
+  of each seat, to the log up to that seat's last signed head: it can't
+  rewrite those records once it knows the outcome. A seat never sees the
+  log, so a head says nothing about whether its inputs were recorded or
+  applied honestly, and records after the last signed head are vouched for
+  by nobody. Heads don't change the proof level by themselves (§5); they
+  are the evidence step 4 (`verified`, 0.13.0) builds on.
+- **Not covered:** direct (publisher-started) runs and lobby matches whose
+  seats are account ids (`pb:<sub>`): no key, nothing to sign.
+
 ## 9. Stats
 
 ### 9.1 The schema
