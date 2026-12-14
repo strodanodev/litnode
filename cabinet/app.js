@@ -153,6 +153,22 @@ async function findSeed() {
   const s = await seeds.reachableSeed(S.seeds);
   if (s) { seedUrl = s.url; S.viaSeed = s; pollNode(); }
 }
+// A seed only stands in: while on one, ask the local default every LOCAL_RETRY_MS, and hand back the moment this
+// PC's node answers (it was restarting, or the Control Plane started after the page). Before this, a page that
+// fell back once stayed on the seed until reload, and the chip said "No node on this PC" beside a running node.
+const LOCAL_RETRY_MS = 30_000;
+let localTryAt = 0;
+async function tryLocal() {
+  if (!seedUrl || localStorage.getItem('cabinet.nodeUrl') || servedByNode() || Date.now() - localTryAt < LOCAL_RETRY_MS) return;
+  localTryAt = Date.now();
+  try {
+    const r = await fetch(`${NODE_URL}/health`, { signal: AbortSignal.timeout(3000) });
+    const h = r.ok ? await r.json() : null;
+    if (!h?.nodeId || !seedUrl) return;
+    seedUrl = null; S.viaSeed = null; S.fleet = null; misses = 0;
+    pollNode();
+  } catch { /* still not there: stay on the seed */ }
+}
 // Wallet / profile (docs/WALLET-IDENTITY.md): what the chain says about THIS browser's key.
 const Wl = { binding: null, account: null, profile: null, busy: '', error: '' };
 async function refreshBinding() {
@@ -161,6 +177,7 @@ async function refreshBinding() {
 }
 let misses = 0, polls = 0;
 async function pollNode() {
+  tryLocal();
   $('node-url').textContent = nodeUrl();
   try {
     S.health = await api('/health');
