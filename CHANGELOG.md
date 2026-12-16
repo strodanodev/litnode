@@ -3,7 +3,18 @@
 All notable changes to litnode and the LIT GAMES cabinet. Format loosely
 follows [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased] — signed log heads
+## [0.12.8] — 2026-12-16 — signed log heads for gauntlet matches; arcade redesign
+
+### Arcade redesign (cabinet only; redeploy the arcade)
+
+- **One look with the Control Plane**: charcoal surfaces, one accent, the LITVM Games logo in the header, app icons,
+  favicons and share card. The CRT backdrop is gone (`bg.js`).
+- **One Play page**: Home and Arcade merge into `#/play` (`#/home` and `#/games` redirect). Nav is Play, Ranks,
+  Cards; a status chip with a menu replaces Nodes and Download; `#/node` is a short status card with the full
+  dashboard under Operator tools.
+- **The arcade goes back to this PC's node when it returns** (`tryLocal`): a page that fell back to a seed asks
+  `127.0.0.1:7801/health` every 30 s and switches back as soon as it answers. A typed node address or a page served
+  by a node is left alone.
 
 ### Signed log heads for gauntlet matches (architecture §8 / Amendment 1 C2; standard §8.1)
 
