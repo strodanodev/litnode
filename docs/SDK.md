@@ -364,7 +364,7 @@ and slash sizes live in the contract and are read at start.
   on your side (seeded randomness, integer math, an input log).
 - Keys are read from the shell, once. No flag or file in the repository
   takes one.
-- The full list: [SPEC.md section 4](../SPEC.md#4-known-gaps-and-honest-zeroes).
+- The full list: [BUILD-SPEC.md section 16](../BUILD-SPEC.md#16-honest-zeroes).
 
 ### Where things are
 

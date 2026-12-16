@@ -126,4 +126,4 @@ acceptance test; `npm run bridge -- check <matchId>` reads it back in words.
   mesh service for it yet.
 - **AI AGENT mode** (an agent daemon on the node playing through the same
   input vector) is roadmap; the harness shape is in place.
-- Everything in [SPEC §4](../SPEC.md#4-known-gaps-and-honest-zeroes).
+- Everything in [BUILD-SPEC §16](../BUILD-SPEC.md#16-honest-zeroes).

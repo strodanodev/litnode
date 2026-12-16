@@ -58,9 +58,9 @@ change with a release. Please don't use a wallet that holds anything real.
   runs it in the tray. It is built from a separate repository and bundles a
   signed litnode release; this repository only links to it.
 
-The whole design is in [SPEC.md](SPEC.md). What is built versus still a
-plan is in [BUILD-SPEC.md](BUILD-SPEC.md), and the known gaps are in
-[SPEC.md §4](SPEC.md#4-known-gaps-and-honest-zeroes). Read §4 before
+The whole design, and what is built versus still a plan, is in
+[BUILD-SPEC.md](BUILD-SPEC.md); the known gaps are in
+[BUILD-SPEC.md §16](BUILD-SPEC.md#16-honest-zeroes). Read §16 before
 reporting something as a bug: it may already be a known gap.
 
 ---
@@ -183,7 +183,7 @@ just the arcade on http://127.0.0.1:5180; set the node URL in its footer.
 
 Endpoints worth knowing: `/health` (everything), `/peers`, `/whoami`
 (signed identity), `/fleet` (signed telemetry, [docs/FLEET-TELEMETRY.md](docs/FLEET-TELEMETRY.md)),
-`/seeds`, `/update`. The full list is in [SPEC.md](SPEC.md).
+`/seeds`, `/update`. The full list is in [BUILD-SPEC.md §13](BUILD-SPEC.md#13-api-reference).
 
 ---
 
@@ -324,7 +324,7 @@ Things that trip people up:
 4. **Keep the change small and on one topic.** A refactor and a feature
    are two pull requests.
 5. **Update the docs you made wrong**: the guide in `docs/`, the endpoint
-   list in [SPEC.md](SPEC.md), and the README if what it says changed.
+   list in [BUILD-SPEC.md §13](BUILD-SPEC.md#13-api-reference), and the README if what it says changed.
 6. **Add a line to [CHANGELOG.md](CHANGELOG.md)** under `## [Unreleased]`:
    what changed and why, in plain words, naming the files and the test.
 7. **Run the suites you touched**, then `npm test` before you ask for

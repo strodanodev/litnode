@@ -316,7 +316,7 @@ Stored from day one so no migration is needed, **read by nothing** until a
 revenue contract exists. The 50/50 default is a placeholder, chosen so the
 field is not zero; the real default is set when the first title has
 microtransaction revenue flowing through a contract this repository
-controls. Credits still reconcile against nothing (SPEC §4).
+controls. Credits still reconcile against nothing (BUILD-SPEC §16).
 
 ## 7. Cabinet: the Publisher tab
 

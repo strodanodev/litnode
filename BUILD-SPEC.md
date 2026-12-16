@@ -1140,7 +1140,7 @@ to that consolidation.
 4. **Open-source launch (weeks 11–14).** Apache-2.0 for protocol, node, SDK.
    The cabinet is the reference frontend; `sdk-client.js` + `client.js` are
    the SDK; AFC's bundling recipe is the title template. Conformance suite,
-   one-command node install, protocol RFC process, honest zeroes (SPEC §4)
+   one-command node install, protocol RFC process, honest zeroes (§16)
    as a release artifact.
 5. **Railway retired: done 23 Oct 2026**, ahead of item 3. Agent Fighter's
    relay runs on the publisher's node and ranked play on gauntlet server

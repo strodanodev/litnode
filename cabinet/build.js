@@ -203,7 +203,7 @@ ${ul([
   'The character registry is deployed and empty: every match hydrates external, zero-stat agents until one is forged.',
   'An attested title cannot become official by configuration; the path is on your side (seeded randomness, integer math, an input log).',
   'Keys are read from the shell, once. No flag or file in the repository takes one.',
-  `Every known gap: ${a(doc('SPEC.md#4-known-gaps-and-honest-zeroes'), 'SPEC.md section 4')}.`,
+  `Every known gap: ${a(doc('BUILD-SPEC.md#16-honest-zeroes'), 'BUILD-SPEC.md section 16')}.`,
 ])}
 <h4>Where things are</h4>
 ${t([

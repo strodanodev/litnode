@@ -233,21 +233,17 @@ and `data/` (node identities and ledgers — private keys live there).
 | Understand the whole thing in one page, with pictures | [docs/SDK.md](docs/SDK.md) (the arcade serves it at arcade.litvm.games/#/build) |
 | Put my existing game (with its own backend) on the mesh | [docs/BRING-YOUR-BACKEND.md](docs/BRING-YOUR-BACKEND.md) |
 | Build a brand-new game against the SDK | [docs/BUILD-FROM-SCRATCH.md](docs/BUILD-FROM-SCRATCH.md) |
-| Understand the node's API and the cabinet's architecture | [SPEC.md](SPEC.md) |
+| Look up the node's HTTP API | [BUILD-SPEC.md §13](BUILD-SPEC.md#13-api-reference) |
 | Run a node as a pilot operator | [docs/OPERATORS.md](docs/OPERATORS.md) |
 | Operate a node long-term: keys, releases, evidence | [docs/RUNBOOK.md](docs/RUNBOOK.md) |
 | See what's built vs. still spec | [BUILD-SPEC.md](BUILD-SPEC.md) |
 | Test the product or send a change | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | Sign in players with a wallet | [docs/WALLET-IDENTITY.md](docs/WALLET-IDENTITY.md) |
 
-The full docs index, endpoint list, and mesh-config reference used to
-live inline here — they've moved to [SPEC.md](SPEC.md) so this page
-could stay a page you'd actually want to read.
-
 ## ✅ Where things stand, honestly
 
 Kept in one place and updated with every release:
-[SPEC.md §4 — Known gaps and honest zeroes](SPEC.md#4-known-gaps-and-honest-zeroes).
+[BUILD-SPEC.md §16 — Honest zeroes](BUILD-SPEC.md#16-honest-zeroes).
 The short version right now: matches replay and settle for real, nodes
 gossip and bond for real, but there's no rewards contract (Season Zero is
 points only, [docs/REWARDS.md](docs/REWARDS.md)), a disputed match is voided

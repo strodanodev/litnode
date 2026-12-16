@@ -48,7 +48,7 @@ Each title owns its own database. Nobody's sits behind the node.
 **Credits.** The real soft currencies live here (AF credits, PB payouts).
 The node also derives a per-title credit balance from deltas
 (`protocol/derive.js`, `GET /credits`), but it reconciles to nothing on
-chain (SPEC §4) and no title spends it. Two numbers carry the same name.
+chain (BUILD-SPEC §16) and no title spends it. Two numbers carry the same name.
 
 **Inventory.** Entirely studio-side. `ERC6699Registry` (characters) is
 deployed and has no minter, so nothing a player owns is on chain yet.
