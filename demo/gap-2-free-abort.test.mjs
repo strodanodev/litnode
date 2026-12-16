@@ -1,4 +1,4 @@
-/** Gap 2 (handoff/mesh-gaps/REPORT.md): aborting a hosted match is free, and a player's own node can host it.
+/** Gap 2 (mesh-gaps report, 24 Oct 2026): aborting a hosted match is free, and a player's own node can host it.
  *
  *  Characterizes TODAY's behaviour, so the suite stays green; a fix flips the assertions marked TODAY.
  *

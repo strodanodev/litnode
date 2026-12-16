@@ -1,4 +1,4 @@
-/** Can the mesh this node hears put a ranked match of `rulesetId` on chain? (0.12.2; handoff/mesh-gaps/REPORT.md gap 1)
+/** Can the mesh this node hears put a ranked match of `rulesetId` on chain? (0.12.2; mesh-gaps report (24 Oct 2026) gap 1)
  *
  *  The same rule as protocol/placement.js and MatchBook.commit: a fresh, bonded node with the host role and the
  *  title, and three fresh, bonded, witness-eligible nodes with the witness role and the title, under four DIFFERENT

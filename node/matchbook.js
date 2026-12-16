@@ -91,7 +91,7 @@ const SEED_BLOCKS = 256;             // blockhash() reaches this far back: past 
 const PARAMS_TTL_MS = 3600_000;      // the windows are read from the contract, not trusted from a file
 const REFUND_HOST_DELAY_MS = 5_000;   // the host claims a FINAL match's gas refund this long after the event
 const REFUND_STAGGER_MS = 120_000;    // seat i claims in its place, if still unclaimed, (i + 1) × this later
-// Custody before settle (0.12.2, handoff/mesh-gaps/REPORT.md gap 3): the host holds its settle until CUSTODY_NEED seats
+// Custody before settle (0.12.2, mesh-gaps report (24 Oct 2026) gap 3): the host holds its settle until CUSTODY_NEED seats
 // say they hold the ledger, or custodyHold seconds pass, whichever comes first — and never past the settle
 // window less CUSTODY_SETTLE_MARGIN_S. Only seats whose heartbeat says they take custody count: a fleet of 0.12.0 and
 // 0.12.1 seats needs none, and the host settles at once, as before.

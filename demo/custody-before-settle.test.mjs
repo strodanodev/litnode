@@ -1,4 +1,4 @@
-/** Custody before settle (0.12.2; handoff/mesh-gaps/REPORT.md gap 3 option a): a ranked host holds its settle until
+/** Custody before settle (0.12.2; mesh-gaps report (24 Oct 2026) gap 3 option a): a ranked host holds its settle until
  *  two of its seats hold the ledger, and never waits for seats that cannot take custody.
  *
  *    1. all 0.12.2: the seats pull the ledger from the host's custody advert, send signed receipts, the host settles

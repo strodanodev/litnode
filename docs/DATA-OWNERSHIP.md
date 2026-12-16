@@ -1,7 +1,7 @@
 # Data ownership: who holds what (24 Oct 2026)
 
 Audited at litnode `5adf5b4` (0.12.1 + two commits) against the five products
-in `handoff/settlement-v4/7-integration-audit-2026-10-24.md`. Four places
+in the 24 Oct 2026 integration audit. Four places
 hold data, and each answers a different question:
 
 | Plane | Who runs it | Answers |

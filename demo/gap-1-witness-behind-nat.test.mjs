@@ -1,4 +1,4 @@
-/** Gap 1 (handoff/mesh-gaps/REPORT.md): the cheapest node that counts toward ranked quorum.
+/** Gap 1 (mesh-gaps report, 24 Oct 2026): the cheapest node that counts toward ranked quorum.
  *
  *  A witness-only node needs no inbound reachability and no tunnel. Here the three panel nodes advertise an
  *  address nobody can open (what a laptop behind NAT or CGNAT advertises), and seed only from the host. They

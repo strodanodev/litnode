@@ -220,7 +220,6 @@ portable/   the zipped, double-click-and-go build for operators without a termin
 demo/       the test suite
 docs/       guides for operators, publishers and game developers
 audit/      the build audits and their remediation notes
-handoff/    reports and hand-backs between work sessions, kept for the record
 ```
 
 Build output stays out of git: `dist/` (release zips, `npm run pack`),

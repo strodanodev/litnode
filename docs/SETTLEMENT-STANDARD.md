@@ -2,8 +2,8 @@
 
 What every title on the litVM Games mesh must do to have a match settled,
 and what the mesh promises back. This file is the **canonical settlement v4
-contract**: where it differs from the shared contract handed to the title
-sessions (`handoff/settlement-v4/00-shared-contract.md`), this file wins,
+contract**: where it differs from the shared contract first handed to the title
+sessions, this file wins,
 and §15 lists every difference. It describes what the code enforces at
 protocol 4 (litnode 0.12.0).
 

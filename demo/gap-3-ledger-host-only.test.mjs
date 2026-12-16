@@ -1,4 +1,4 @@
-/** Gap 3 (handoff/mesh-gaps/REPORT.md): a ranked match's ledger must outlive its host. Fixed in 0.12.2.
+/** Gap 3 (mesh-gaps report, 24 Oct 2026): a ranked match's ledger must outlive its host. Fixed in 0.12.2.
  *
  *  Until 0.12.1 the panel could fetch the ledger only from the host, so a host that stopped right after its settle
  *  left the match unattested, then Escalating with nobody able to feed it, and the mesh never expired that: it sat

@@ -3,7 +3,7 @@
 **Status: design for approval. Nothing here is built.** It extends
 `docs/SETTLEMENT-STANDARD.md` (the v4 contract, protocol 4), which stays
 canonical. §16 lists every amendment that standard would take. The facts
-come from `handoff/settlement-v4/7-integration-audit-2026-10-24.md`, the
+come from the 24 Oct 2026 integration audit, the
 title repos as of 24 Oct, and litnode `caad4c6`.
 
 **Rev 2** folds in the user's answers of 24 Oct:
@@ -563,8 +563,8 @@ operators go through one migration window.
 
 ### 14.1 Fair hosting (mesh gap 2)
 
-`handoff/mesh-gaps/REPORT.md` gap 2 holds the evidence and repros
-(`demo/gap-2-free-abort.test.mjs`). In short, every exit from a ranked
+The repro for mesh gap 2 is
+`demo/gap-2-free-abort.test.mjs`. In short, every exit from a ranked
 match short of Final is free:
 - **A participant's own node can host.** Placement takes no participant
   input. On a 4-operator mesh, a player's own node hosts 25% of their
@@ -887,13 +887,6 @@ the arcade env and deploy; one signer batch per title; remove services and
 
 AFC ranked (row 11), the gen-4 challenge contract for studio-court L2 results, and
 stronger server-bundle isolation.
-
-### Follow-up prompts (paste after approval)
-
-- `handoff/settlement-v4/followup/9-unify-pickle-brawl.md`
-- `handoff/settlement-v4/followup/9-unify-agent-fighter.md`
-- `handoff/settlement-v4/followup/9-unify-flood-control.md`
-- `handoff/settlement-v4/followup/9-unify-afc.md`
 
 litnode's own phase 1 (row 5 and the rules) and phase 2 are done in this
 checkout once the plan is approved.
